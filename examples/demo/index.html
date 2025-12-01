@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>@taskgenius/gantt Demo</title>
+        <style>
+            /* --- Core Style Definition: Swiss International + New Brutalism --- */
+            :root {
+                --brutal-border: 2px solid #000000;
+                --brutal-shadow: 4px 4px 0px 0px #000000;
+                --brutal-shadow-hover: 2px 2px 0px 0px #000000;
+                --swiss-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+                --accent-yellow: #ffcc00;
+                --accent-blue: #2b4fff;
+                --accent-red: #ff3b30;
+                --accent-green: #00a82d;
+                --bg-gray: #f0f0f0;
+            }
+
+            * {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+
+            body {
+                font-family: var(--swiss-font);
+                -webkit-font-smoothing: antialiased;
+                background-color: var(--bg-gray);
+                color: #000;
+                height: 100vh;
+                width: 100vw;
+                overflow: hidden;
+                display: flex;
+            }
+
+            /* --- Brutalist Components --- */
+            .btn-brutal {
+                background: white;
+                border: var(--brutal-border);
+                box-shadow: var(--brutal-shadow);
+                font-weight: 700;
+                transition: all 0.1s ease;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+                border-radius: 0;
+                cursor: pointer;
+                font-size: 11px;
+                padding: 8px 12px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .btn-brutal:hover {
+                transform: translate(2px, 2px);
+                box-shadow: var(--brutal-shadow-hover);
+            }
+            .btn-brutal:active,
+            .btn-brutal.active {
+                background: #000;
+                color: #fff;
+                box-shadow: none;
+                transform: translate(4px, 4px);
+            }
+            .btn-brutal.primary {
+                background: var(--accent-yellow);
+            }
+            .btn-brutal.primary:active,
+            .btn-brutal.primary.active {
+                background: #000;
+                color: var(--accent-yellow);
+            }
+            .btn-brutal:disabled {
+                opacity: 0.5;
+                cursor: not-allowed;
+                transform: none;
+                box-shadow: var(--brutal-shadow);
+            }
+
+            .checkbox-brutal {
+                appearance: none;
+                width: 18px;
+                height: 18px;
+                border: 2px solid black;
+                background: white;
+                cursor: pointer;
+                position: relative;
+                flex-shrink: 0;
+            }
+            .checkbox-brutal:checked {
+                background: #000;
+            }
+            .checkbox-brutal:checked::after {
+                content: "";
+                position: absolute;
+                left: 4px;
+                top: 0px;
+                width: 5px;
+                height: 10px;
+                border: solid white;
+                border-width: 0 2px 2px 0;
+                transform: rotate(45deg);
+            }
+
+            .select-brutal {
+                appearance: none;
+                background: white;
+                border: var(--brutal-border);
+                padding: 6px 28px 6px 10px;
+                font-weight: 700;
+                font-size: 11px;
+                cursor: pointer;
+                background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12'%3E%3Cpath fill='%23000' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+                background-repeat: no-repeat;
+                background-position: right 8px center;
+                border-radius: 0;
+                width: 100%;
+            }
+            .select-brutal:focus {
+                outline: none;
+                box-shadow: var(--brutal-shadow-hover);
+            }
+
+            .input-brutal {
+                border: var(--brutal-border);
+                padding: 6px 10px;
+                font-weight: 700;
+                font-size: 11px;
+                background: white;
+                border-radius: 0;
+                width: 100%;
+            }
+            .input-brutal:focus {
+                outline: none;
+                box-shadow: var(--brutal-shadow-hover);
+            }
+
+            /* --- Layout --- */
+            .layout {
+                display: flex;
+                width: 100%;
+                height: 100%;
+            }
+
+            /* --- Sidebar --- */
+            .sidebar {
+                width: 280px;
+                min-width: 280px;
+                background: white;
+                border-right: var(--brutal-border);
+                display: flex;
+                flex-direction: column;
+                z-index: 50;
+            }
+
+            .sidebar-header {
+                padding: 20px;
+                border-bottom: var(--brutal-border);
+                background: var(--accent-yellow);
+            }
+
+            .sidebar-header h1 {
+                font-size: 20px;
+                font-weight: 900;
+                text-transform: uppercase;
+                letter-spacing: -0.5px;
+                line-height: 1;
+            }
+
+            .sidebar-header .subtitle {
+                font-size: 10px;
+                font-weight: 700;
+                margin-top: 6px;
+                font-family: monospace;
+            }
+
+            .sidebar-content {
+                flex: 1;
+                overflow-y: auto;
+                padding: 20px;
+            }
+
+            .sidebar-footer {
+                padding: 12px 16px;
+                border-top: var(--brutal-border);
+                text-align: center;
+                font-size: 10px;
+                font-family: monospace;
+                background: var(--bg-gray);
+            }
+
+            /* --- Config Sections --- */
+            .config-section {
+                margin-bottom: 24px;
+            }
+
+            .config-section h2 {
+                font-size: 11px;
+                font-weight: 800;
+                text-transform: uppercase;
+                margin-bottom: 12px;
+                padding-bottom: 6px;
+                border-bottom: 2px solid #000;
+                letter-spacing: 0.5px;
+            }
+
+            .config-grid {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 8px;
+            }
+
+            .config-grid-3 {
+                display: grid;
+                grid-template-columns: 1fr 1fr 1fr;
+                gap: 6px;
+            }
+
+            .config-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-bottom: 10px;
+            }
+            .config-row label {
+                font-weight: 700;
+                font-size: 12px;
+            }
+
+            .config-stack {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+
+            /* --- Main Area --- */
+            .main-content {
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+                background: var(--bg-gray);
+                padding: 20px;
+                gap: 20px;
+            }
+
+            /* --- Gantt Container --- */
+            .gantt-wrapper {
+                flex: 1;
+                background: white;
+                border: var(--brutal-border);
+                box-shadow: var(--brutal-shadow);
+                overflow: hidden;
+                position: relative;
+            }
+
+            #app {
+                width: 100%;
+                height: 100%;
+            }
+
+            /* --- Bottom Panel (Logs) --- */
+            .bottom-panel {
+                height: 180px;
+                min-height: 180px;
+                display: flex;
+                gap: 20px;
+            }
+
+            .panel-box {
+                flex: 1;
+                background: white;
+                border: var(--brutal-border);
+                box-shadow: var(--brutal-shadow);
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+            }
+
+            .panel-header {
+                padding: 8px 12px;
+                border-bottom: 2px solid #000;
+                background: #000;
+                color: #fff;
+                font-size: 11px;
+                font-weight: 700;
+                text-transform: uppercase;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+
+            .panel-tabs {
+                display: flex;
+                gap: 0;
+            }
+
+            .panel-tab {
+                background: transparent;
+                color: rgba(255, 255, 255, 0.6);
+                border: none;
+                padding: 4px 12px;
+                font-size: 10px;
+                font-weight: 700;
+                text-transform: uppercase;
+                cursor: pointer;
+                transition: all 0.1s;
+                position: relative;
+            }
+
+            .panel-tab:hover {
+                color: rgba(255, 255, 255, 0.9);
+            }
+
+            .panel-tab.active {
+                color: #fff;
+            }
+
+            .panel-tab.active::after {
+                content: "";
+                position: absolute;
+                bottom: -2px;
+                left: 0;
+                right: 0;
+                height: 2px;
+                background: var(--accent-yellow);
+            }
+
+            .panel-actions button {
+                background: transparent;
+                border: 1px solid #fff;
+                color: #fff;
+                font-size: 9px;
+                text-transform: uppercase;
+                padding: 2px 8px;
+                cursor: pointer;
+                font-weight: 700;
+            }
+            .panel-actions button:hover {
+                background: #fff;
+                color: #000;
+            }
+
+            .panel-content {
+                flex: 1;
+                overflow-y: auto;
+                padding: 12px;
+            }
+
+            .log-content {
+                font-family: "SF Mono", "Monaco", "Inconsolata", monospace;
+                font-size: 11px;
+                line-height: 1.5;
+            }
+
+            .log-entry {
+                border-bottom: 1px solid #eee;
+                padding: 3px 0;
+            }
+            .log-time {
+                color: #999;
+                margin-right: 8px;
+            }
+
+            .config-display {
+                font-family: "SF Mono", "Monaco", "Inconsolata", monospace;
+                font-size: 10px;
+                line-height: 1.4;
+                white-space: pre-wrap;
+                background: #fafafa;
+                padding: 8px;
+                border: 1px solid #e0e0e0;
+                margin: 0;
+            }
+
+            /* --- Mobile Responsiveness --- */
+            @media (max-width: 1100px) {
+                .bottom-panel {
+                    grid-template-columns: 1fr;
+                    height: auto;
+                }
+                .panel-box {
+                    height: 160px;
+                }
+            }
+
+            @media (max-width: 900px) {
+                .sidebar {
+                    width: 240px;
+                    min-width: 240px;
+                }
+                .bottom-panel {
+                    display: none;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <div class="layout">
+            <!-- 1. Configuration Sidebar -->
+            <aside class="sidebar">
+                <div class="sidebar-header">
+                    <h1>Gantt Demo</h1>
+                    <div class="subtitle">@TASKGENIUS/GANTT</div>
+                </div>
+
+                <div class="sidebar-content">
+                    <!-- View Presets -->
+                    <section class="config-section">
+                        <h2>View Presets</h2>
+                        <div class="config-grid-3" id="view-buttons">
+                            <button
+                                class="btn-brutal"
+                                id="btn-hour"
+                                onclick="setView('hour')"
+                            >
+                                Hour
+                            </button>
+                            <button
+                                class="btn-brutal"
+                                id="btn-day"
+                                onclick="setView('day')"
+                            >
+                                Day
+                            </button>
+                            <button
+                                class="btn-brutal active"
+                                id="btn-week"
+                                onclick="setView('week')"
+                            >
+                                Week
+                            </button>
+                            <button
+                                class="btn-brutal"
+                                id="btn-month"
+                                onclick="setView('month')"
+                            >
+                                Month
+                            </button>
+                            <button
+                                class="btn-brutal"
+                                id="btn-quarter"
+                                onclick="setView('quarter')"
+                            >
+                                Qtr
+                            </button>
+                            <button
+                                class="btn-brutal"
+                                id="btn-year"
+                                onclick="setView('year')"
+                            >
+                                Year
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Navigation -->
+                    <section class="config-section">
+                        <h2>Navigation</h2>
+                        <div class="config-grid">
+                            <button
+                                class="btn-brutal"
+                                onclick="navigate('prev')"
+                            >
+                                ← Prev
+                            </button>
+                            <button
+                                class="btn-brutal"
+                                onclick="navigate('next')"
+                            >
+                                Next →
+                            </button>
+                        </div>
+                        <button
+                            class="btn-brutal primary"
+                            style="width: 100%; margin-top: 8px"
+                            onclick="navigate('today')"
+                        >
+                            Jump to Today
+                        </button>
+                    </section>
+
+                    <!-- Display Options -->
+                    <section class="config-section">
+                        <h2>Display Options</h2>
+                        <div class="config-row">
+                            <label>Show Sidebar</label>
+                            <input
+                                type="checkbox"
+                                id="check-sidebar"
+                                class="checkbox-brutal"
+                                checked
+                                onchange="toggleOption('sidebar')"
+                            />
+                        </div>
+                        <div class="config-row">
+                            <label>Dependencies</label>
+                            <input
+                                type="checkbox"
+                                id="check-deps"
+                                class="checkbox-brutal"
+                                checked
+                                onchange="toggleOption('dependencies')"
+                            />
+                        </div>
+                        <div class="config-row">
+                            <label>Today Line</label>
+                            <input
+                                type="checkbox"
+                                id="check-today"
+                                class="checkbox-brutal"
+                                checked
+                                onchange="toggleOption('todayLine')"
+                            />
+                        </div>
+                        <div class="config-row">
+                            <label>Non-Working Time</label>
+                            <input
+                                type="checkbox"
+                                id="check-weekends"
+                                class="checkbox-brutal"
+                                checked
+                                onchange="toggleOption('nonWorkingTime')"
+                            />
+                        </div>
+                    </section>
+
+                    <!-- Interaction -->
+                    <section class="config-section">
+                        <h2>Interaction</h2>
+                        <div class="config-row">
+                            <label>Enable Drag</label>
+                            <input
+                                type="checkbox"
+                                id="check-drag"
+                                class="checkbox-brutal"
+                                checked
+                                onchange="toggleOption('draggable')"
+                            />
+                        </div>
+                        <div class="config-row">
+                            <label>Snap to Grid</label>
+                            <input
+                                type="checkbox"
+                                id="check-snap"
+                                class="checkbox-brutal"
+                                checked
+                                onchange="toggleOption('snapToGrid')"
+                            />
+                        </div>
+                        <div class="config-row">
+                            <label>Cascade Updates</label>
+                            <input
+                                type="checkbox"
+                                id="check-cascade"
+                                class="checkbox-brutal"
+                                checked
+                                onchange="toggleOption('cascade')"
+                            />
+                        </div>
+                    </section>
+
+                    <!-- Groups -->
+                    <section class="config-section">
+                        <h2>Groups</h2>
+                        <div class="config-grid">
+                            <button
+                                class="btn-brutal"
+                                onclick="groupAction('expand')"
+                            >
+                                Expand All
+                            </button>
+                            <button
+                                class="btn-brutal"
+                                onclick="groupAction('collapse')"
+                            >
+                                Collapse All
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Data Actions -->
+                    <section class="config-section">
+                        <h2>Data Actions</h2>
+                        <div class="config-stack">
+                            <button
+                                class="btn-brutal primary"
+                                onclick="addRandomTask()"
+                            >
+                                + Add Random Task
+                            </button>
+                            <button
+                                class="btn-brutal"
+                                onclick="clearAllTasks()"
+                            >
+                                Clear All Tasks
+                            </button>
+                            <button class="btn-brutal" onclick="resetDemo()">
+                                Reset Demo Data
+                            </button>
+                        </div>
+                    </section>
+                </div>
+
+                <div class="sidebar-footer">TEST x TRY</div>
+            </aside>
+
+            <!-- 2. Main Content -->
+            <main class="main-content">
+                <!-- Gantt Container -->
+                <div class="gantt-wrapper">
+                    <div id="app"></div>
+                </div>
+
+                <!-- 3. Bottom Panels -->
+                <div class="bottom-panel">
+                    <!-- Event Log -->
+                    <div class="panel-box">
+                        <div class="panel-header">
+                            <span>Event Log</span>
+                            <div class="panel-actions">
+                                <button onclick="clearLog()">Clear</button>
+                            </div>
+                        </div>
+                        <div class="panel-content">
+                            <div class="log-content" id="event-log">
+                                <div class="log-entry">
+                                    <span class="log-time">[--:--:--]</span
+                                    >Waiting for events...
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Config Display -->
+                    <div class="panel-box">
+                        <div class="panel-header">
+                            <div class="panel-tabs">
+                                <button
+                                    class="panel-tab active"
+                                    data-tab="config"
+                                    onclick="switchTab('config')"
+                                >
+                                    Config
+                                </button>
+                                <button
+                                    class="panel-tab"
+                                    data-tab="tasks"
+                                    onclick="switchTab('tasks')"
+                                >
+                                    Tasks
+                                </button>
+                            </div>
+                            <div class="panel-actions">
+                                <button onclick="copyCurrentTab()">Copy</button>
+                            </div>
+                        </div>
+                        <div class="panel-content">
+                            <pre class="config-display" id="config-display">
+{}</pre
+                            >
+                            <pre
+                                class="config-display"
+                                id="tasks-display"
+                                style="display: none"
+                            >
+[]</pre
+                            >
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>

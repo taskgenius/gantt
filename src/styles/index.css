@@ -1,0 +1,30 @@
+/**
+ * @taskgenius/gantt - Main Stylesheet
+ *
+ * Import this file to include all Gantt chart styles.
+ *
+ * @example
+ * ```typescript
+ * import '@taskgenius/gantt/styles';
+ * // or
+ * import '@taskgenius/gantt/dist/styles/index.css';
+ * ```
+ */
+
+/* CSS Custom Properties (Design Tokens) */
+@import './variables.css';
+
+/* Base Layout & Container Styles */
+@import './base.css';
+
+/* Timeline & Header Styles */
+@import './timeline.css';
+
+/* Task Bar Styles */
+@import './tasks.css';
+
+/* Sidebar Styles */
+@import './sidebar.css';
+
+/* Dependency Line Styles */
+@import './dependencies.css';

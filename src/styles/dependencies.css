@@ -1,0 +1,256 @@
+/**
+ * @taskgenius/gantt - Dependency Line Styles
+ *
+ * Styles for dependency arrows and connection lines between tasks.
+ */
+
+/* ==========================================================================
+   Dependencies Container
+   ========================================================================== */
+
+.gantt__dependencies {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: var(--gantt-z-dependencies);
+  overflow: visible;
+}
+
+.gantt__dependencies svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ==========================================================================
+   Dependency Path Styles
+   ========================================================================== */
+
+.gantt__dependency-path {
+  fill: none;
+  stroke: var(--gantt-dependency-color);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: stroke;
+  cursor: pointer;
+  transition: stroke var(--gantt-transition-fast),
+    stroke-width var(--gantt-transition-fast);
+}
+
+.gantt__dependency-path:hover {
+  stroke: var(--gantt-dependency-color-hover);
+  stroke-width: 2.5;
+}
+
+.gantt__dependency-path--selected {
+  stroke: var(--gantt-primary);
+  stroke-width: 2.5;
+}
+
+/* ==========================================================================
+   Dependency Type Variants
+   ========================================================================== */
+
+/* Finish-to-Start (default) */
+.gantt__dependency-path--fs {
+  stroke: var(--gantt-dependency-color);
+}
+
+/* Start-to-Start */
+.gantt__dependency-path--ss {
+  stroke: var(--gantt-info);
+  stroke-dasharray: 4 2;
+}
+
+/* Finish-to-Finish */
+.gantt__dependency-path--ff {
+  stroke: var(--gantt-warning);
+  stroke-dasharray: 4 2;
+}
+
+/* Start-to-Finish */
+.gantt__dependency-path--sf {
+  stroke: var(--gantt-secondary);
+  stroke-dasharray: 2 2;
+}
+
+/* ==========================================================================
+   Dependency Arrows (Markers)
+   ========================================================================== */
+
+.gantt__dependency-marker {
+  fill: var(--gantt-dependency-arrow);
+}
+
+.gantt__dependency-marker--hover {
+  fill: var(--gantt-dependency-color-hover);
+}
+
+/* Arrow marker definitions (SVG defs) */
+.gantt__arrow-marker {
+  overflow: visible;
+}
+
+.gantt__arrow-marker path {
+  fill: inherit;
+}
+
+/* ==========================================================================
+   Connection Points (Visual indicators on tasks)
+   ========================================================================== */
+
+.gantt__connection-point {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--gantt-bg);
+  border: 2px solid var(--gantt-dependency-color);
+  border-radius: 50%;
+  cursor: crosshair;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity var(--gantt-transition-fast),
+    transform var(--gantt-transition-fast);
+  z-index: calc(var(--gantt-z-tasks) + 2);
+}
+
+.gantt__task:hover .gantt__connection-point,
+.gantt__connection-point--visible {
+  opacity: 1;
+}
+
+.gantt__connection-point:hover {
+  transform: translate(-50%, -50%) scale(1.2);
+  background: var(--gantt-primary-light);
+  border-color: var(--gantt-primary);
+}
+
+.gantt__connection-point--start {
+  left: 0;
+  top: 50%;
+}
+
+.gantt__connection-point--end {
+  left: 100%;
+  top: 50%;
+}
+
+/* ==========================================================================
+   Dragging New Dependency
+   ========================================================================== */
+
+.gantt__dependency-preview {
+  fill: none;
+  stroke: var(--gantt-primary);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.gantt__dependency-preview-arrow {
+  fill: var(--gantt-primary);
+  opacity: 0.7;
+}
+
+/* ==========================================================================
+   Critical Path Highlighting
+   ========================================================================== */
+
+.gantt__dependency-path--critical {
+  stroke: var(--gantt-danger);
+  stroke-width: 2;
+}
+
+.gantt__dependency-path--critical:hover {
+  stroke: var(--gantt-danger);
+  stroke-width: 3;
+}
+
+/* ==========================================================================
+   Lag/Lead Indicators
+   ========================================================================== */
+
+.gantt__dependency-lag {
+  font-size: var(--gantt-font-size-xs);
+  fill: var(--gantt-text-muted);
+  pointer-events: none;
+}
+
+.gantt__dependency-lag--positive {
+  fill: var(--gantt-warning);
+}
+
+.gantt__dependency-lag--negative {
+  fill: var(--gantt-info);
+}
+
+/* ==========================================================================
+   Broken/Invalid Dependencies
+   ========================================================================== */
+
+.gantt__dependency-path--broken {
+  stroke: var(--gantt-danger);
+  stroke-dasharray: 3 3;
+  opacity: 0.6;
+}
+
+.gantt__dependency-path--broken:hover {
+  opacity: 1;
+}
+
+.gantt__dependency-warning {
+  fill: var(--gantt-danger);
+  cursor: help;
+}
+
+/* ==========================================================================
+   Animation for New Dependencies
+   ========================================================================== */
+
+@keyframes gantt-dependency-draw {
+  from {
+    stroke-dashoffset: 100%;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.gantt__dependency-path--new {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  animation: gantt-dependency-draw 0.5s ease forwards;
+}
+
+/* ==========================================================================
+   Hover State Container (for highlighting related)
+   ========================================================================== */
+
+.gantt__dependencies--highlight-predecessors .gantt__dependency-path {
+  opacity: 0.3;
+}
+
+.gantt__dependencies--highlight-predecessors
+  .gantt__dependency-path--predecessor {
+  opacity: 1;
+  stroke: var(--gantt-info);
+  stroke-width: 2.5;
+}
+
+.gantt__dependencies--highlight-successors .gantt__dependency-path {
+  opacity: 0.3;
+}
+
+.gantt__dependencies--highlight-successors .gantt__dependency-path--successor {
+  opacity: 1;
+  stroke: var(--gantt-warning);
+  stroke-width: 2.5;
+}

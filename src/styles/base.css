@@ -1,0 +1,230 @@
+/**
+ * @taskgenius/gantt - Base Styles
+ *
+ * Core layout and container styles for the Gantt chart.
+ */
+
+/* ==========================================================================
+   Reset & Box Sizing
+   ========================================================================== */
+
+.gantt,
+.gantt *,
+.gantt *::before,
+.gantt *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* ==========================================================================
+   Main Container
+   ========================================================================== */
+
+.gantt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  overflow: hidden;
+  font-family: var(--gantt-font-family);
+  font-size: var(--gantt-font-size-base);
+  line-height: var(--gantt-line-height);
+  color: var(--gantt-text);
+  background-color: var(--gantt-bg);
+  border: var(--gantt-border-width) solid var(--gantt-border);
+  border-radius: var(--gantt-border-radius-md);
+}
+
+.gantt:focus {
+  outline: 2px solid var(--gantt-primary);
+  outline-offset: -2px;
+}
+
+/* ==========================================================================
+   Main Layout Structure
+   ========================================================================== */
+
+.gantt__wrapper {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.gantt__main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   Content Area (Scrollable)
+   ========================================================================== */
+
+.gantt__content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.gantt__scroll-container {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  scroll-behavior: smooth;
+}
+
+/* Custom scrollbar styling */
+.gantt__scroll-container::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.gantt__scroll-container::-webkit-scrollbar-track {
+  background: var(--gantt-bg-alt);
+}
+
+.gantt__scroll-container::-webkit-scrollbar-thumb {
+  background: var(--gantt-gray-300);
+  border-radius: 5px;
+  border: 2px solid var(--gantt-bg-alt);
+}
+
+.gantt__scroll-container::-webkit-scrollbar-thumb:hover {
+  background: var(--gantt-gray-400);
+}
+
+.gantt__scroll-container::-webkit-scrollbar-corner {
+  background: var(--gantt-bg-alt);
+}
+
+/* ==========================================================================
+   Canvas Container (for tasks and dependencies)
+   ========================================================================== */
+
+.gantt__canvas {
+  position: relative;
+  min-width: 100%;
+}
+
+/* ==========================================================================
+   Empty State
+   ========================================================================== */
+
+.gantt__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--gantt-spacing-xl);
+  color: var(--gantt-text-muted);
+  text-align: center;
+}
+
+.gantt__empty-icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: var(--gantt-spacing-md);
+  opacity: 0.5;
+}
+
+.gantt__empty-title {
+  font-size: var(--gantt-font-size-lg);
+  font-weight: var(--gantt-font-weight-medium);
+  margin-bottom: var(--gantt-spacing-xs);
+}
+
+.gantt__empty-text {
+  font-size: var(--gantt-font-size-sm);
+}
+
+/* ==========================================================================
+   Loading State
+   ========================================================================== */
+
+.gantt__loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.8);
+  z-index: var(--gantt-z-modal);
+}
+
+.gantt__loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--gantt-border);
+  border-top-color: var(--gantt-primary);
+  border-radius: 50%;
+  animation: gantt-spin 0.8s linear infinite;
+}
+
+@keyframes gantt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   Utility Classes
+   ========================================================================== */
+
+.gantt--readonly {
+  pointer-events: none;
+}
+
+.gantt--readonly .gantt__task {
+  cursor: default;
+}
+
+.gantt--dragging {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.gantt--dragging * {
+  cursor: grabbing !important;
+}
+
+.gantt--resizing {
+  cursor: ew-resize !important;
+  user-select: none;
+}
+
+.gantt--resizing * {
+  cursor: ew-resize !important;
+}
+
+/* ==========================================================================
+   Accessibility
+   ========================================================================== */
+
+.gantt__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Focus visible for keyboard navigation */
+.gantt:focus-visible .gantt__task:focus,
+.gantt:focus-visible .gantt__row:focus {
+  outline: 2px solid var(--gantt-primary);
+  outline-offset: 2px;
+}

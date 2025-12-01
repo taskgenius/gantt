@@ -1,0 +1,243 @@
+/**
+ * @taskgenius/gantt - CSS Custom Properties (Variables)
+ *
+ * All customizable design tokens for the Gantt chart.
+ * Override these in your application to match your design system.
+ */
+
+:root {
+  /* ==========================================================================
+     Color Palette - Base Colors
+     ========================================================================== */
+
+  /* Primary brand colors */
+  --gantt-primary: #4f46e5;
+  --gantt-primary-hover: #4338ca;
+  --gantt-primary-light: #e0e7ff;
+
+  /* Secondary colors */
+  --gantt-secondary: #64748b;
+  --gantt-secondary-hover: #475569;
+  --gantt-secondary-light: #f1f5f9;
+
+  /* Status colors */
+  --gantt-success: #22c55e;
+  --gantt-success-light: #dcfce7;
+  --gantt-warning: #f59e0b;
+  --gantt-warning-light: #fef3c7;
+  --gantt-danger: #ef4444;
+  --gantt-danger-light: #fee2e2;
+  --gantt-info: #0ea5e9;
+  --gantt-info-light: #e0f2fe;
+
+  /* Neutral colors */
+  --gantt-white: #ffffff;
+  --gantt-black: #000000;
+  --gantt-gray-50: #f9fafb;
+  --gantt-gray-100: #f3f4f6;
+  --gantt-gray-200: #e5e7eb;
+  --gantt-gray-300: #d1d5db;
+  --gantt-gray-400: #9ca3af;
+  --gantt-gray-500: #6b7280;
+  --gantt-gray-600: #4b5563;
+  --gantt-gray-700: #374151;
+  --gantt-gray-800: #1f2937;
+  --gantt-gray-900: #111827;
+
+  /* ==========================================================================
+     Component Colors
+     ========================================================================== */
+
+  /* Background colors */
+  --gantt-bg: var(--gantt-white);
+  --gantt-bg-alt: var(--gantt-gray-50);
+  --gantt-bg-hover: var(--gantt-gray-100);
+
+  /* Border colors */
+  --gantt-border: var(--gantt-gray-200);
+  --gantt-border-light: var(--gantt-gray-100);
+  --gantt-border-dark: var(--gantt-gray-300);
+
+  /* Text colors */
+  --gantt-text: var(--gantt-gray-900);
+  --gantt-text-secondary: var(--gantt-gray-600);
+  --gantt-text-muted: var(--gantt-gray-400);
+  --gantt-text-inverse: var(--gantt-white);
+
+  /* ==========================================================================
+     Task Colors by Status
+     ========================================================================== */
+
+  --gantt-task-pending-bg: var(--gantt-gray-300);
+  --gantt-task-pending-border: var(--gantt-gray-400);
+  --gantt-task-pending-text: var(--gantt-gray-700);
+
+  --gantt-task-in-progress-bg: var(--gantt-primary);
+  --gantt-task-in-progress-border: var(--gantt-primary-hover);
+  --gantt-task-in-progress-text: var(--gantt-white);
+
+  --gantt-task-completed-bg: var(--gantt-success);
+  --gantt-task-completed-border: #16a34a;
+  --gantt-task-completed-text: var(--gantt-white);
+
+  --gantt-task-blocked-bg: var(--gantt-danger);
+  --gantt-task-blocked-border: #dc2626;
+  --gantt-task-blocked-text: var(--gantt-white);
+
+  /* Default task colors */
+  --gantt-task-bg: var(--gantt-primary);
+  --gantt-task-border: var(--gantt-primary-hover);
+  --gantt-task-text: var(--gantt-white);
+
+  /* ==========================================================================
+     Dependency Line Colors
+     ========================================================================== */
+
+  --gantt-dependency-color: var(--gantt-gray-400);
+  --gantt-dependency-color-hover: var(--gantt-primary);
+  --gantt-dependency-arrow: var(--gantt-gray-500);
+
+  /* ==========================================================================
+     Today Marker
+     ========================================================================== */
+
+  --gantt-today-line: var(--gantt-danger);
+  --gantt-today-bg: rgba(239, 68, 68, 0.05);
+
+  /* ==========================================================================
+     Selection & Highlight
+     ========================================================================== */
+
+  --gantt-selection-bg: rgba(79, 70, 229, 0.1);
+  --gantt-selection-border: var(--gantt-primary);
+  --gantt-highlight-bg: rgba(254, 240, 138, 0.5);
+
+  /* ==========================================================================
+     Spacing & Sizing
+     ========================================================================== */
+
+  /* Base spacing unit (4px grid) */
+  --gantt-spacing-xs: 4px;
+  --gantt-spacing-sm: 8px;
+  --gantt-spacing-md: 16px;
+  --gantt-spacing-lg: 24px;
+  --gantt-spacing-xl: 32px;
+
+  /* Row dimensions */
+  --gantt-row-height: 40px;
+  --gantt-row-padding: 4px;
+  --gantt-task-height: 32px;
+
+  /* Header dimensions */
+  --gantt-header-height: 40px;
+  --gantt-header-height-total: 80px; /* primary + secondary */
+
+  /* Sidebar dimensions */
+  --gantt-sidebar-width: 280px;
+  --gantt-sidebar-min-width: 200px;
+  --gantt-sidebar-max-width: 400px;
+
+  /* Task bar dimensions */
+  --gantt-task-border-radius: 4px;
+  --gantt-task-min-width: 24px;
+
+  /* Progress bar */
+  --gantt-progress-height: 4px;
+  --gantt-progress-bg: rgba(255, 255, 255, 0.3);
+  --gantt-progress-fill: var(--gantt-white);
+
+  /* ==========================================================================
+     Typography
+     ========================================================================== */
+
+  --gantt-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --gantt-font-size-xs: 10px;
+  --gantt-font-size-sm: 12px;
+  --gantt-font-size-base: 14px;
+  --gantt-font-size-lg: 16px;
+  --gantt-font-weight-normal: 400;
+  --gantt-font-weight-medium: 500;
+  --gantt-font-weight-semibold: 600;
+  --gantt-font-weight-bold: 700;
+  --gantt-line-height: 1.5;
+
+  /* ==========================================================================
+     Borders & Shadows
+     ========================================================================== */
+
+  --gantt-border-width: 1px;
+  --gantt-border-radius-sm: 4px;
+  --gantt-border-radius-md: 6px;
+  --gantt-border-radius-lg: 8px;
+
+  --gantt-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --gantt-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1),
+    0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --gantt-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1),
+    0 4px 6px -2px rgba(0, 0, 0, 0.05);
+
+  /* ==========================================================================
+     Transitions & Animations
+     ========================================================================== */
+
+  --gantt-transition-fast: 100ms ease;
+  --gantt-transition-base: 200ms ease;
+  --gantt-transition-slow: 300ms ease;
+
+  /* ==========================================================================
+     Z-Index Layers
+     ========================================================================== */
+
+  --gantt-z-base: 1;
+  --gantt-z-rows: 10;
+  --gantt-z-tasks: 20;
+  --gantt-z-dependencies: 15;
+  --gantt-z-today: 25;
+  --gantt-z-header: 100;
+  --gantt-z-sidebar: 110;
+  --gantt-z-resizer: 120;
+  --gantt-z-tooltip: 200;
+  --gantt-z-modal: 300;
+}
+
+/* ==========================================================================
+   Dark Mode Support
+   ========================================================================== */
+
+.gantt-dark,
+[data-theme='dark'] .gantt {
+  --gantt-bg: var(--gantt-gray-900);
+  --gantt-bg-alt: var(--gantt-gray-800);
+  --gantt-bg-hover: var(--gantt-gray-700);
+
+  --gantt-border: var(--gantt-gray-700);
+  --gantt-border-light: var(--gantt-gray-800);
+  --gantt-border-dark: var(--gantt-gray-600);
+
+  --gantt-text: var(--gantt-gray-100);
+  --gantt-text-secondary: var(--gantt-gray-400);
+  --gantt-text-muted: var(--gantt-gray-500);
+
+  --gantt-dependency-color: var(--gantt-gray-600);
+  --gantt-dependency-arrow: var(--gantt-gray-500);
+
+  --gantt-task-pending-bg: var(--gantt-gray-600);
+  --gantt-task-pending-border: var(--gantt-gray-500);
+  --gantt-task-pending-text: var(--gantt-gray-200);
+
+  --gantt-today-bg: rgba(239, 68, 68, 0.1);
+  --gantt-selection-bg: rgba(79, 70, 229, 0.2);
+}
+
+/* ==========================================================================
+   Reduced Motion Support
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --gantt-transition-fast: 0ms;
+    --gantt-transition-base: 0ms;
+    --gantt-transition-slow: 0ms;
+  }
+}

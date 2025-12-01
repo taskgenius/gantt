@@ -1,0 +1,273 @@
+/**
+ * @taskgenius/gantt - Timeline & Header Styles
+ *
+ * Styles for timeline headers, grid lines, and today marker.
+ */
+
+/* ==========================================================================
+   Header Container
+   ========================================================================== */
+
+.gantt__header {
+  position: sticky;
+  top: 0;
+  z-index: var(--gantt-z-header);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  background: var(--gantt-bg);
+  border-bottom: var(--gantt-border-width) solid var(--gantt-border);
+}
+
+.gantt__header-wrapper {
+  display: flex;
+  min-width: 100%;
+}
+
+/* ==========================================================================
+   Primary Header (Upper - Months/Weeks)
+   ========================================================================== */
+
+.gantt__header-primary {
+  display: flex;
+  height: var(--gantt-header-height);
+  border-bottom: var(--gantt-border-width) solid var(--gantt-border-light);
+}
+
+.gantt__header-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 100%;
+  padding: 0 var(--gantt-spacing-sm);
+  font-size: var(--gantt-font-size-sm);
+  font-weight: var(--gantt-font-weight-semibold);
+  color: var(--gantt-text);
+  background: var(--gantt-bg);
+  border-right: var(--gantt-border-width) solid var(--gantt-border-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gantt__header-cell:last-child {
+  border-right: none;
+}
+
+.gantt__header-cell--today {
+  color: var(--gantt-primary);
+}
+
+/* ==========================================================================
+   Secondary Header (Lower - Days/Hours)
+   ========================================================================== */
+
+.gantt__header-secondary {
+  display: flex;
+  height: var(--gantt-header-height);
+}
+
+.gantt__header-cell--secondary {
+  font-size: var(--gantt-font-size-xs);
+  font-weight: var(--gantt-font-weight-medium);
+  color: var(--gantt-text-secondary);
+  background: var(--gantt-bg-alt);
+}
+
+.gantt__header-cell--weekend {
+  background: var(--gantt-gray-100);
+  color: var(--gantt-text-muted);
+}
+
+.gantt__header-cell--holiday {
+  background: var(--gantt-danger-light);
+  color: var(--gantt-danger);
+}
+
+/* ==========================================================================
+   Grid Background
+   ========================================================================== */
+
+.gantt__grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--gantt-z-base);
+}
+
+.gantt__grid-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--gantt-border-width);
+  background: var(--gantt-border-light);
+}
+
+.gantt__grid-line--major {
+  background: var(--gantt-border);
+}
+
+/* Weekend columns */
+.gantt__grid-weekend {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--gantt-gray-50);
+}
+
+/* ==========================================================================
+   Today Marker
+   ========================================================================== */
+
+.gantt__today-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--gantt-today-line);
+  z-index: var(--gantt-z-today);
+  pointer-events: none;
+}
+
+.gantt__today-marker::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 8px solid var(--gantt-today-line);
+}
+
+.gantt__today-marker::after {
+  content: 'Today';
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: var(--gantt-font-size-xs);
+  font-weight: var(--gantt-font-weight-semibold);
+  color: var(--gantt-today-line);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--gantt-transition-fast);
+}
+
+.gantt__today-marker:hover::after {
+  opacity: 1;
+}
+
+/* Today highlight column */
+.gantt__today-column {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--gantt-today-bg);
+  z-index: var(--gantt-z-base);
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Time Range Indicator
+   ========================================================================== */
+
+.gantt__range-indicator {
+  position: absolute;
+  top: var(--gantt-header-height-total);
+  height: 3px;
+  background: var(--gantt-primary);
+  border-radius: var(--gantt-border-radius-sm);
+  opacity: 0.5;
+  pointer-events: none;
+  z-index: var(--gantt-z-tasks);
+}
+
+/* ==========================================================================
+   Zoom Controls
+   ========================================================================== */
+
+.gantt__zoom-controls {
+  position: absolute;
+  top: var(--gantt-spacing-sm);
+  right: var(--gantt-spacing-sm);
+  display: flex;
+  gap: var(--gantt-spacing-xs);
+  z-index: var(--gantt-z-header);
+}
+
+.gantt__zoom-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: var(--gantt-bg);
+  border: var(--gantt-border-width) solid var(--gantt-border);
+  border-radius: var(--gantt-border-radius-sm);
+  color: var(--gantt-text-secondary);
+  cursor: pointer;
+  transition: all var(--gantt-transition-fast);
+}
+
+.gantt__zoom-btn:hover {
+  background: var(--gantt-bg-hover);
+  color: var(--gantt-text);
+  border-color: var(--gantt-border-dark);
+}
+
+.gantt__zoom-btn:active {
+  transform: scale(0.95);
+}
+
+.gantt__zoom-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gantt__zoom-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ==========================================================================
+   Mini Timeline (Overview)
+   ========================================================================== */
+
+.gantt__minimap {
+  position: relative;
+  height: 30px;
+  background: var(--gantt-bg-alt);
+  border-top: var(--gantt-border-width) solid var(--gantt-border);
+}
+
+.gantt__minimap-viewport {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  background: var(--gantt-selection-bg);
+  border: var(--gantt-border-width) solid var(--gantt-selection-border);
+  border-radius: var(--gantt-border-radius-sm);
+  cursor: grab;
+}
+
+.gantt__minimap-viewport:active {
+  cursor: grabbing;
+}
+
+.gantt__minimap-tasks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.gantt__minimap-task {
+  position: absolute;
+  height: 4px;
+  background: var(--gantt-primary);
+  border-radius: 2px;
+  opacity: 0.6;
+}

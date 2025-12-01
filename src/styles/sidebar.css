@@ -1,0 +1,350 @@
+/**
+ * @taskgenius/gantt - Sidebar Styles
+ *
+ * Styles for the task list sidebar, row labels, and tree structure.
+ */
+
+/* ==========================================================================
+   Sidebar Container
+   ========================================================================== */
+
+.gantt__sidebar {
+  position: relative;
+  z-index: var(--gantt-z-sidebar);
+  display: flex;
+  flex-direction: column;
+  width: var(--gantt-sidebar-width);
+  min-width: var(--gantt-sidebar-min-width);
+  max-width: var(--gantt-sidebar-max-width);
+  background: var(--gantt-bg);
+  border-right: var(--gantt-border-width) solid var(--gantt-border);
+  flex-shrink: 0;
+}
+
+.gantt__sidebar--collapsed {
+  width: 0;
+  min-width: 0;
+  border-right: none;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   Sidebar Header
+   ========================================================================== */
+
+.gantt__sidebar-header {
+  display: flex;
+  align-items: center;
+  height: var(--gantt-header-height-total);
+  padding: 0 var(--gantt-spacing-md);
+  background: var(--gantt-bg);
+  border-bottom: var(--gantt-border-width) solid var(--gantt-border);
+  flex-shrink: 0;
+}
+
+.gantt__sidebar-header-title {
+  font-size: var(--gantt-font-size-sm);
+  font-weight: var(--gantt-font-weight-semibold);
+  color: var(--gantt-text);
+}
+
+.gantt__sidebar-header-actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--gantt-spacing-xs);
+}
+
+/* ==========================================================================
+   Sidebar Content (Scrollable)
+   ========================================================================== */
+
+.gantt__sidebar-content {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Sync scrolling with main content */
+.gantt__sidebar-content::-webkit-scrollbar {
+  display: none;
+}
+
+.gantt__sidebar-content {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* ==========================================================================
+   Sidebar Rows
+   ========================================================================== */
+
+.gantt__sidebar-row {
+  display: flex;
+  align-items: center;
+  height: var(--gantt-row-height);
+  padding: 0 var(--gantt-spacing-md);
+  border-bottom: var(--gantt-border-width) solid var(--gantt-border-light);
+  cursor: pointer;
+  transition: background var(--gantt-transition-fast);
+}
+
+.gantt__sidebar-row:hover {
+  background: var(--gantt-bg-hover);
+}
+
+.gantt__sidebar-row--selected {
+  background: var(--gantt-selection-bg);
+}
+
+.gantt__sidebar-row--group {
+  background: var(--gantt-bg-alt);
+  font-weight: var(--gantt-font-weight-semibold);
+}
+
+.gantt__sidebar-row--group:hover {
+  background: var(--gantt-gray-100);
+}
+
+/* ==========================================================================
+   Tree Structure & Indentation
+   ========================================================================== */
+
+.gantt__sidebar-indent {
+  width: var(--gantt-spacing-lg);
+  flex-shrink: 0;
+}
+
+/* Expand/Collapse Toggle */
+.gantt__sidebar-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: var(--gantt-spacing-xs);
+  background: transparent;
+  border: none;
+  border-radius: var(--gantt-border-radius-sm);
+  color: var(--gantt-text-secondary);
+  cursor: pointer;
+  transition: all var(--gantt-transition-fast);
+  flex-shrink: 0;
+}
+
+.gantt__sidebar-toggle:hover {
+  background: var(--gantt-bg-hover);
+  color: var(--gantt-text);
+}
+
+.gantt__sidebar-toggle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--gantt-transition-fast);
+}
+
+.gantt__sidebar-toggle--expanded svg {
+  transform: rotate(90deg);
+}
+
+/* Placeholder for non-expandable rows */
+.gantt__sidebar-toggle-placeholder {
+  width: 20px;
+  margin-right: var(--gantt-spacing-xs);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Row Content
+   ========================================================================== */
+
+.gantt__sidebar-row-content {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: var(--gantt-spacing-sm);
+}
+
+.gantt__sidebar-row-icon {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  color: var(--gantt-text-secondary);
+}
+
+.gantt__sidebar-row-label {
+  flex: 1;
+  font-size: var(--gantt-font-size-sm);
+  color: var(--gantt-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gantt__sidebar-row-meta {
+  font-size: var(--gantt-font-size-xs);
+  color: var(--gantt-text-muted);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Row Status Indicators
+   ========================================================================== */
+
+.gantt__sidebar-row-status {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.gantt__sidebar-row-status--pending {
+  background: var(--gantt-gray-400);
+}
+
+.gantt__sidebar-row-status--in-progress {
+  background: var(--gantt-primary);
+}
+
+.gantt__sidebar-row-status--completed {
+  background: var(--gantt-success);
+}
+
+.gantt__sidebar-row-status--blocked {
+  background: var(--gantt-danger);
+}
+
+/* ==========================================================================
+   Resize Handle
+   ========================================================================== */
+
+.gantt__sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: var(--gantt-z-resizer);
+}
+
+.gantt__sidebar-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background var(--gantt-transition-fast);
+}
+
+.gantt__sidebar-resizer:hover::after,
+.gantt__sidebar-resizer--active::after {
+  background: var(--gantt-primary);
+}
+
+/* ==========================================================================
+   Sidebar Toggle Button (Show/Hide)
+   ========================================================================== */
+
+.gantt__sidebar-collapse-btn {
+  position: absolute;
+  top: 50%;
+  right: -12px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 48px;
+  background: var(--gantt-bg);
+  border: var(--gantt-border-width) solid var(--gantt-border);
+  border-left: none;
+  border-radius: 0 var(--gantt-border-radius-md) var(--gantt-border-radius-md) 0;
+  cursor: pointer;
+  z-index: var(--gantt-z-sidebar);
+  transition: all var(--gantt-transition-fast);
+}
+
+.gantt__sidebar-collapse-btn:hover {
+  background: var(--gantt-bg-hover);
+}
+
+.gantt__sidebar-collapse-btn svg {
+  width: 14px;
+  height: 14px;
+  color: var(--gantt-text-secondary);
+  transition: transform var(--gantt-transition-fast);
+}
+
+.gantt__sidebar--collapsed + .gantt__sidebar-collapse-btn svg {
+  transform: rotate(180deg);
+}
+
+/* ==========================================================================
+   Column Headers (Multi-column mode)
+   ========================================================================== */
+
+.gantt__sidebar-columns {
+  display: flex;
+  height: 100%;
+}
+
+.gantt__sidebar-column {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--gantt-spacing-sm);
+  border-right: var(--gantt-border-width) solid var(--gantt-border-light);
+}
+
+.gantt__sidebar-column:last-child {
+  border-right: none;
+}
+
+.gantt__sidebar-column--name {
+  flex: 1;
+  min-width: 120px;
+}
+
+.gantt__sidebar-column--dates {
+  width: 80px;
+  font-size: var(--gantt-font-size-xs);
+  color: var(--gantt-text-muted);
+}
+
+.gantt__sidebar-column--progress {
+  width: 60px;
+}
+
+/* ==========================================================================
+   Search/Filter
+   ========================================================================== */
+
+.gantt__sidebar-search {
+  display: flex;
+  align-items: center;
+  padding: var(--gantt-spacing-sm) var(--gantt-spacing-md);
+  border-bottom: var(--gantt-border-width) solid var(--gantt-border);
+}
+
+.gantt__sidebar-search-input {
+  flex: 1;
+  padding: var(--gantt-spacing-xs) var(--gantt-spacing-sm);
+  font-size: var(--gantt-font-size-sm);
+  border: var(--gantt-border-width) solid var(--gantt-border);
+  border-radius: var(--gantt-border-radius-sm);
+  background: var(--gantt-bg);
+  color: var(--gantt-text);
+  outline: none;
+  transition: border-color var(--gantt-transition-fast);
+}
+
+.gantt__sidebar-search-input:focus {
+  border-color: var(--gantt-primary);
+}
+
+.gantt__sidebar-search-input::placeholder {
+  color: var(--gantt-text-muted);
+}
