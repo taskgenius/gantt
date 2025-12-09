@@ -36,6 +36,7 @@ export class RowManager {
   private rows: RowItem[] = [];
   private taskRowMap: Map<string, number> = new Map(); // taskId -> rowIndex
   private totalHeight: number = 0;
+  private taskProvider: (() => GanttTask[]) | null = null; // Feature 7: Custom task provider for filtering
 
   constructor(taskStore: TaskStore, config: ResolvedGanttConfig) {
     this.taskStore = taskStore;
@@ -44,14 +45,26 @@ export class RowManager {
   }
 
   /**
+   * Set a custom task provider function (used for filtering)
+   * When set, this function is called instead of taskStore.getTasks()
+   */
+  setTaskProvider(provider: (() => GanttTask[]) | null): void {
+    this.taskProvider = provider;
+  }
+
+  /**
    * Rebuild the row layout from current task store data
+   * Uses taskProvider if set (for filtering), otherwise uses taskStore directly
    */
   rebuild(): void {
     this.rows = [];
     this.taskRowMap.clear();
 
     const groups = this.taskStore.getGroups();
-    const tasks = this.taskStore.getTasks();
+    // Use custom task provider if set (for filtering support)
+    const tasks = this.taskProvider
+      ? this.taskProvider()
+      : this.taskStore.getTasks();
 
     let currentY = 0;
     let rowIndex = 0;

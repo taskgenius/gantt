@@ -58,6 +58,7 @@ export type {
   ThemeConfig,
   SidebarConfig,
   SidebarColumn,
+  FilterConfig,
 
   // Event types
   GanttEventType,
@@ -70,6 +71,17 @@ export type {
   DependencyRenderContext,
   HeaderRenderContext,
   RowRenderContext,
+
+  // Custom renderer context types
+  SidebarRowRenderContext,
+  HeaderCellRenderContext,
+  CustomDependencyRenderContext,
+  CustomRenderers,
+
+  // Time filter types
+  TimeFilter,
+  TimeFilterContext,
+  TimeFilterResult,
 
   // Adapter types
   DateAdapter,
@@ -87,6 +99,8 @@ export { CascadeScheduler } from "./core/CascadeScheduler";
 // Timeline - Date/pixel conversion and view presets
 // =============================================================================
 export { TimeAxis } from "./timeline/TimeAxis";
+export { TimeAxisProjection } from "./timeline/TimeAxisProjection";
+export type { ProjectionSegment } from "./timeline/TimeAxisProjection";
 export {
   VIEW_PRESETS,
   getViewPreset,

@@ -10,8 +10,10 @@ import type {
   TimeRange,
   TimeUnit,
   HeaderCell,
+  TimeFilter,
 } from "../types";
 import { getViewPreset } from "./ViewPreset";
+import { TimeAxisProjection } from "./TimeAxisProjection";
 
 // Re-export HeaderCell for backward compatibility
 export type { HeaderCell } from "../types";
@@ -42,20 +44,49 @@ export class TimeAxis<T = Date> {
   private timeRange: TimeRange;
   private preset: ViewPreset;
   private totalWidth: number = 0;
+  private projection: TimeAxisProjection | null = null;
+  private dayFilter: TimeFilter | undefined;
 
   constructor(
     adapter: DateAdapter<T>,
     timeRange: TimeRange,
     presetOrType: ViewPreset | string = "day",
+    dayFilter?: TimeFilter,
   ) {
     this.adapter = adapter;
     this.timeRange = timeRange;
+    this.dayFilter = dayFilter;
     this.preset =
       typeof presetOrType === "string"
         ? getViewPreset(presetOrType as "day" | "week" | "month")
         : presetOrType;
 
     this.calculateTotalWidth();
+    this.buildProjection();
+  }
+
+  /**
+   * Build or rebuild the projection based on dayFilter
+   */
+  private buildProjection(): void {
+    // Only build projection if dayFilter can hide days
+    if (!this.dayFilter) {
+      this.projection = null;
+      return;
+    }
+
+    this.projection = new TimeAxisProjection();
+    this.projection.build(
+      this.timeRange,
+      this.dayFilter,
+      this.preset.columnWidth,
+      this.preset.tickInterval,
+    );
+
+    // Update total width from projection if it has hidden segments
+    if (this.projection.hasFilter()) {
+      this.totalWidth = this.projection.getTotalVisualWidth();
+    }
   }
 
   /**
@@ -80,6 +111,9 @@ export class TimeAxis<T = Date> {
   /**
    * Convert a date to pixel X position
    *
+   * When a projection is active (dayFilter with hidden days), uses the projection
+   * for non-continuous timeline support.
+   *
    * @param date - Date to convert (can be Date, string, or adapter type)
    * @returns X position in pixels from start of timeline
    */
@@ -90,6 +124,11 @@ export class TimeAxis<T = Date> {
         : typeof date === "string"
           ? new Date(date)
           : this.toNativeDate(date);
+
+    // Use projection if available
+    if (this.projection?.hasFilter()) {
+      return this.projection.dateToVisualX(targetDate);
+    }
 
     const startMs = this.timeRange.start.getTime();
     const targetMs = targetDate.getTime();
@@ -107,6 +146,11 @@ export class TimeAxis<T = Date> {
    * @returns Date at that position
    */
   pixelToDate(x: number): Date {
+    // Use projection if available
+    if (this.projection?.hasFilter()) {
+      return this.projection.visualXToDate(x);
+    }
+
     const ratio = x / this.totalWidth;
     const ms = ratio * this.timeRange.duration;
     return new Date(this.timeRange.start.getTime() + ms);
@@ -114,6 +158,8 @@ export class TimeAxis<T = Date> {
 
   /**
    * Get width in pixels for a duration
+   *
+   * When a projection is active, hidden days are collapsed (zero width).
    *
    * @param startDate - Start date
    * @param endDate - End date
@@ -126,6 +172,56 @@ export class TimeAxis<T = Date> {
     const startX = this.dateToPixel(startDate);
     const endX = this.dateToPixel(endDate);
     return Math.max(endX - startX, 0);
+  }
+
+  /**
+   * Get the number of working (visible) days between two dates
+   *
+   * @param start - Start date
+   * @param end - End date
+   * @returns Number of working days
+   */
+  getWorkingDays(start: Date, end: Date): number {
+    if (this.projection?.hasFilter()) {
+      return this.projection.getWorkingDays(start, end);
+    }
+    // No filter: count calendar days
+    const diffMs = end.getTime() - start.getTime();
+    return Math.floor(diffMs / (24 * 60 * 60 * 1000));
+  }
+
+  /**
+   * Add working days to a date
+   *
+   * @param start - Start date
+   * @param days - Number of working days to add
+   * @returns Resulting date
+   */
+  addWorkingDays(start: Date, days: number): Date {
+    if (this.projection?.hasFilter()) {
+      return this.projection.addWorkingDays(start, days);
+    }
+    // No filter: add calendar days
+    const result = new Date(start);
+    result.setDate(result.getDate() + days);
+    return result;
+  }
+
+  /**
+   * Check if a date is hidden by the dayFilter
+   *
+   * @param date - Date to check
+   * @returns true if the date is hidden
+   */
+  isDateHidden(date: Date): boolean {
+    return this.projection?.isDateHidden(date) ?? false;
+  }
+
+  /**
+   * Get the projection instance (for advanced usage)
+   */
+  getProjection(): TimeAxisProjection | null {
+    return this.projection;
   }
 
   /**
@@ -204,23 +300,33 @@ export class TimeAxis<T = Date> {
       this.adapter.isBefore(current, end) ||
       this.adapter.isSame(current, end, unit)
     ) {
-      // Use the natural start and end of the time unit (no clipping)
-      // This ensures primary header cells align with secondary header edges
       const cellStart = current;
       const cellEnd = this.adapter.endOf(current, unit);
 
-      const x = this.dateToPixel(this.toNativeDate(cellStart));
+      // Calculate raw positions
+      let x = this.dateToPixel(this.toNativeDate(cellStart));
       const endX = this.dateToPixel(this.toNativeDate(cellEnd));
 
-      cells.push({
-        start: this.toNativeDate(cellStart),
-        end: this.toNativeDate(cellEnd),
-        x,
-        width: endX - x,
-        label: this.adapter.format(current, format),
-        isToday: false,
-        isWeekend: false,
-      });
+      // Clip cells that extend before the visible range
+      // This ensures cells starting before timeRange.start are still visible
+      if (x < 0) {
+        x = 0;
+      }
+
+      const width = endX - x;
+
+      // Only add cells with positive width (visible portion)
+      if (width > 0) {
+        cells.push({
+          start: this.toNativeDate(cellStart),
+          end: this.toNativeDate(cellEnd),
+          x,
+          width,
+          label: this.adapter.format(current, format),
+          isToday: false,
+          isWeekend: false,
+        });
+      }
 
       current = this.adapter.add(current, 1, unit);
     }
@@ -310,10 +416,8 @@ export class TimeAxis<T = Date> {
         const nextWeek = this.adapter.add(current, 1, "week");
         const endX = this.dateToPixel(this.toNativeDate(nextWeek));
 
-        // Calculate week number
-        const startOfYear = this.adapter.startOf(current, "year");
-        const weekNum =
-          Math.ceil(this.adapter.diff(current, startOfYear, "day") / 7) + 1;
+        // Calculate ISO 8601 week number
+        const weekNum = this.adapter.isoWeek(current);
 
         cells.push({
           start: this.toNativeDate(current),
@@ -433,6 +537,7 @@ export class TimeAxis<T = Date> {
   setTimeRange(range: TimeRange): void {
     this.timeRange = range;
     this.calculateTotalWidth();
+    this.buildProjection();
   }
 
   /**
@@ -446,6 +551,17 @@ export class TimeAxis<T = Date> {
         ? getViewPreset(preset as "day" | "week" | "month")
         : preset;
     this.calculateTotalWidth();
+    this.buildProjection();
+  }
+
+  /**
+   * Update the day filter
+   *
+   * @param filter - New day filter function
+   */
+  setDayFilter(filter: TimeFilter | undefined): void {
+    this.dayFilter = filter;
+    this.buildProjection();
   }
 
   // ==========================================================================

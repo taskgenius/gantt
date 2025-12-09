@@ -136,6 +136,7 @@ export abstract class BaseRenderer implements GanttRenderer {
     });
 
     const unsubAdd = this.engine.on("task:add", () => {
+      console.log("[GanttRenderer] task:add event received, calling render()");
       this.render();
     });
 

@@ -575,3 +575,69 @@
     background: rgba(255, 204, 0, 0.25) !important;
     border: 3px dashed #000 !important;
 }
+
+/* =============================================================================
+   CUSTOM DEPENDENCY LINE ANIMATION
+   ============================================================================= */
+
+/* --- 21. Animated Dependency Dash --- */
+@keyframes dash {
+    to {
+        stroke-dashoffset: -12;
+    }
+}
+
+/* =============================================================================
+   DAY FILTER CUSTOM STYLES
+   ============================================================================= */
+
+/* --- 22. Holiday Column Styling --- */
+.gantt-holiday {
+    position: relative;
+}
+
+.gantt-holiday::after {
+    content: "HOLIDAY";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-45deg);
+    font-size: 10px;
+    font-weight: 900;
+    color: rgba(255, 59, 48, 0.4);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* --- 23. Friday "TGIF" Column Styling --- */
+.gantt-friday {
+    position: relative;
+}
+
+.gantt-friday::after {
+    content: "TGIF";
+    position: absolute;
+    bottom: 8px;
+    right: 4px;
+    font-size: 8px;
+    font-weight: 900;
+    color: rgba(0, 0, 0, 0.3);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    pointer-events: none;
+}
+
+/* =============================================================================
+   CUSTOM SIDEBAR ROW HOVER EFFECTS
+   ============================================================================= */
+
+/* --- 24. Custom Sidebar Row Hover --- */
+.custom-sidebar-row:hover {
+    background: #f0f0f0 !important;
+}
+
+.custom-sidebar-row:active {
+    background: #ffcc00 !important;
+}

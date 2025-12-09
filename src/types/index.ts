@@ -45,6 +45,10 @@ export interface DateAdapter<T> {
   add(date: T, amount: number, unit: TimeUnit): T;
   /** Calculate difference between dates */
   diff(date1: T, date2: T, unit: TimeUnit): number;
+  /** Get ISO 8601 week number (1-53) */
+  isoWeek(date: T): number;
+  /** Get ISO 8601 week-numbering year (may differ from calendar year at year boundaries) */
+  isoWeekYear(date: T): number;
 
   // Boundaries
   /** Get start of time unit */
@@ -266,6 +270,72 @@ export interface TaskDependency {
 export type DependencyType = "FS" | "FF" | "SS" | "SF";
 
 // =============================================================================
+// Time Filter Types
+// =============================================================================
+
+/**
+ * Context provided to time filter functions
+ * Contains information about the date being filtered
+ */
+export interface TimeFilterContext {
+  /** Whether the date is a weekend (Saturday or Sunday) */
+  isWeekend: boolean;
+  /** Day of week (0-6, where 0 is Sunday) */
+  dayOfWeek: number;
+  /** ISO week number of year (1-53) */
+  weekOfYear?: number;
+  /** Month of year (0-11, where 0 is January) */
+  monthOfYear?: number;
+  /** Full year (e.g., 2024) */
+  year?: number;
+}
+
+/**
+ * Result returned by time filter functions
+ * Controls how a time period is rendered or hidden
+ */
+export interface TimeFilterResult {
+  /** If true, this time period is hidden (collapsed width + excluded from duration calculations) */
+  hidden?: boolean;
+  /** CSS class name(s) to apply to the grid column */
+  className?: string;
+  /** Inline styles to apply to the grid column */
+  style?: Record<string, string>;
+  /** Label to display in the time region background (e.g., "Holiday", "Sprint 1") */
+  label?: string;
+}
+
+/**
+ * Time filter function type
+ * Used to customize time axis rendering and behavior
+ *
+ * @param date - The date being filtered
+ * @param context - Additional context about the date
+ * @returns Filter result or null/undefined for default behavior
+ *
+ * @example
+ * ```typescript
+ * // Hide weekends
+ * const dayFilter: TimeFilter = (date, ctx) => {
+ *   if (ctx.isWeekend) return { hidden: true };
+ *   return null;
+ * };
+ *
+ * // Highlight holidays
+ * const dayFilter: TimeFilter = (date, ctx) => {
+ *   if (isHoliday(date)) {
+ *     return { className: 'holiday', label: 'Holiday' };
+ *   }
+ *   return null;
+ * };
+ * ```
+ */
+export type TimeFilter = (
+  date: Date,
+  context: TimeFilterContext,
+) => TimeFilterResult | null | undefined;
+
+// =============================================================================
 // Drag & Drop Types
 // =============================================================================
 
@@ -372,6 +442,24 @@ export interface SidebarConfig {
   visible?: boolean;
   /** Columns to display */
   columns?: SidebarColumn[];
+  /** Feature 5: Show add task button in sidebar footer */
+  showAddButton?: boolean;
+  /** Feature 5: Custom label for add task button */
+  addButtonLabel?: string;
+}
+
+/**
+ * Feature 7: Filter configuration for tasks
+ */
+export interface FilterConfig {
+  /** Filter by group IDs (show only tasks in these groups) */
+  groups?: string[];
+  /** Filter by task status */
+  status?: TaskStatus[];
+  /** Filter by resource/assignee (matches metadata.resource or metadata.assignee) */
+  resources?: string[];
+  /** Custom filter predicate for advanced filtering */
+  predicate?: (task: GanttTask) => boolean;
 }
 
 /**
@@ -422,7 +510,7 @@ export interface GanttOptions extends GanttConfig {
 export interface TaskRenderContext {
   /** The task being rendered */
   task: GanttTask;
-  /** The task bar element */
+  /** The task bar element (already positioned with left/top/width/height) */
   el: HTMLElement;
   /** Computed coordinates */
   coords: TaskCoordinates;
@@ -432,7 +520,13 @@ export interface TaskRenderContext {
   isDragging: boolean;
   /** Whether the task is a ghost (preview during drag) */
   isGhost: boolean;
-  /** Default render function */
+  /** Current view preset type (e.g., 'day', 'week', 'month') */
+  viewType: ViewPresetType;
+  /**
+   * Default render function - call this to render the default content
+   * Renders: background color, progress bar, label, resize handles, dependency anchors
+   * Note: Position/size styles are already applied to el before this hook is called
+   */
   defaultRender: () => void;
 }
 
@@ -492,6 +586,109 @@ export interface RowRenderContext {
   el: HTMLElement;
   /** Default render function */
   defaultRender: () => void;
+}
+
+// =============================================================================
+// Custom Renderer Types
+// =============================================================================
+
+/**
+ * Context provided to custom sidebar row renderer
+ * Used when completely overriding sidebar row rendering
+ */
+export interface SidebarRowRenderContext {
+  /** The row item being rendered */
+  row: RowItem;
+  /** The task data (if this is a task row) */
+  task?: GanttTask;
+  /** The group data (if this is a group row) */
+  group?: TaskGroup;
+  /** Indentation depth level */
+  depth: number;
+  /** Whether the group is expanded (only applicable for group rows) */
+  isExpanded?: boolean;
+}
+
+/**
+ * Context provided to custom header cell renderer
+ * Used when completely overriding timeline header cell rendering
+ */
+export interface HeaderCellRenderContext {
+  /** The header cell data */
+  cell: HeaderCell;
+  /** The header level (primary = top row, secondary = bottom row) */
+  level: "primary" | "secondary";
+}
+
+/**
+ * Context provided to custom dependency line renderer
+ * Used when completely overriding dependency line rendering
+ */
+export interface CustomDependencyRenderContext {
+  /** Source task */
+  from: GanttTask;
+  /** Target task */
+  to: GanttTask;
+  /** Source task coordinates */
+  fromCoords: TaskCoordinates;
+  /** Target task coordinates */
+  toCoords: TaskCoordinates;
+  /** Pre-calculated SVG path string (can be used or ignored) */
+  path: string;
+}
+
+/**
+ * Custom renderers for overriding default UI components
+ *
+ * Allows complete control over how specific parts of the Gantt chart are rendered.
+ * Return null from any renderer to fall back to default rendering.
+ *
+ * @example
+ * ```typescript
+ * const config: GanttConfig = {
+ *   customRenderers: {
+ *     sidebarRow: (ctx) => {
+ *       const div = document.createElement('div');
+ *       div.className = 'my-custom-row';
+ *       div.textContent = ctx.task?.name || ctx.group?.name || '';
+ *       return div;
+ *     },
+ *     sidebarHeader: () => {
+ *       const header = document.createElement('div');
+ *       header.textContent = 'My Tasks';
+ *       return header;
+ *     },
+ *   },
+ * };
+ * ```
+ */
+export interface CustomRenderers {
+  /**
+   * Custom renderer for sidebar rows (task rows and group rows)
+   * @param ctx - Context with row data
+   * @returns HTMLElement to use, or null to use default rendering
+   */
+  sidebarRow?: (ctx: SidebarRowRenderContext) => HTMLElement | null;
+
+  /**
+   * Custom renderer for sidebar header (top-left corner)
+   * @returns HTMLElement to use, or null to use default rendering
+   */
+  sidebarHeader?: () => HTMLElement | null;
+
+  /**
+   * Custom renderer for timeline header cells
+   * @param ctx - Context with cell data
+   * @returns HTMLElement to use, or null to use default rendering
+   */
+  headerCell?: (ctx: HeaderCellRenderContext) => HTMLElement | null;
+
+  /**
+   * Custom renderer for dependency lines
+   * @param ctx - Context with dependency data and coordinates
+   * @returns SVGElement to use, or null to use default rendering
+   */
+  dependency?: (ctx: CustomDependencyRenderContext) => SVGElement | null;
 }
 
 // =============================================================================
@@ -592,6 +789,14 @@ export interface GanttConfig {
   showTodayLine?: boolean;
   /** Enable non-working time highlighting */
   showNonWorkingTime?: boolean;
+  /** Feature 7: Filter configuration for filtering visible tasks */
+  filter?: FilterConfig;
+
+  // Custom Renderers
+  /** Custom renderers for overriding default UI components */
+  customRenderers?: CustomRenderers;
+  /** Time filter for day-level customization (hide weekends, mark holidays, etc.) */
+  dayFilter?: TimeFilter;
 
   // Appearance
   /** Theme configuration */
@@ -622,6 +827,8 @@ export interface GanttConfig {
   onGroupToggle?: (group: TaskGroup, collapsed: boolean) => void;
   /** Dependency create handler */
   onDependencyCreate?: (fromId: string, toId: string) => void;
+  /** Feature 5: Task add handler (called when sidebar add button is clicked) */
+  onTaskAdd?: () => void;
 
   // Render hooks
   /** Custom task rendering */
@@ -645,6 +852,9 @@ export interface ResolvedGanttConfig {
   selectable: boolean;
   showTodayLine: boolean;
   showNonWorkingTime: boolean;
+  filter?: FilterConfig;
+  customRenderers?: CustomRenderers;
+  dayFilter?: TimeFilter;
   theme: Required<ThemeConfig> & {
     fontSize: Required<NonNullable<ThemeConfig["fontSize"]>>;
     statusColors: Required<NonNullable<ThemeConfig["statusColors"]>>;
@@ -661,6 +871,7 @@ export interface ResolvedGanttConfig {
   onScroll?: (scrollLeft: number, scrollTop: number) => void;
   onGroupToggle?: (group: TaskGroup, collapsed: boolean) => void;
   onDependencyCreate?: (fromId: string, toId: string) => void;
+  onTaskAdd?: () => void;
 
   // Render hooks (optional)
   onRenderTask?: (ctx: TaskRenderContext) => void;

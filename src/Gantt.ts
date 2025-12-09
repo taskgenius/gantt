@@ -177,6 +177,18 @@ export class Gantt<T = Date> {
     this.renderer.scrollTo(x);
   }
 
+  /**
+   * Scroll to a specific task by ID
+   *
+   * @param taskId - The ID of the task to scroll to
+   */
+  scrollToTask(taskId: string): void {
+    const task = this.engine.getTaskById(taskId);
+    if (task) {
+      this.renderer.scrollToTask(task);
+    }
+  }
+
   // ==========================================================================
   // Group Operations
   // ==========================================================================

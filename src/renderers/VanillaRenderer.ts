@@ -6,7 +6,19 @@
  */
 import { BaseRenderer, type RendererOptions } from "./GanttRenderer";
 import type { GanttEngine } from "../core/GanttEngine";
-import type { TaskCoordinates, GanttTask, GanttEventHandler } from "../types";
+import type {
+  TaskCoordinates,
+  GanttTask,
+  GanttEventHandler,
+  SidebarRowRenderContext,
+  HeaderCellRenderContext,
+  CustomDependencyRenderContext,
+  TimeFilterContext,
+  TimeFilterResult,
+  RowItem,
+  HeaderCell,
+  TaskRenderContext,
+} from "../types";
 import {
   createElement,
   createSvgElement,
@@ -37,6 +49,7 @@ export class VanillaRenderer extends BaseRenderer {
   private tasksLayer: HTMLElement | null = null;
   private dependencyLayer: SVGSVGElement | null = null;
   private todayLine: HTMLElement | null = null;
+  private indicatorLayer: HTMLElement | null = null; // Feature 3: Sticky indicators for off-screen tasks
 
   // Element caches for incremental updates
   private taskElements: Map<string, HTMLElement> = new Map();
@@ -51,8 +64,13 @@ export class VanillaRenderer extends BaseRenderer {
   private dragConnectedEdges: string[] = [];
   private dragInitialTaskX = 0; // Initial task X position when drag started
   private dragInitialTaskWidth = 0; // Initial task width when drag started
-  private currentDragDeltaX = 0; // Track visual offset for dependency line updates
   private rafId: number | null = null;
+
+  // Feature 6: Connection drag state for creating dependencies
+  private isConnecting = false;
+  private connectionSourceId: string | null = null;
+  private connectionSourceType: "source" | "target" | null = null;
+  private tempConnectionLine: SVGPathElement | null = null;
 
   // Track interaction handler cleanup functions separately from engine event listeners
   private interactionCleanupFns: Array<() => void> = [];
@@ -71,7 +89,6 @@ export class VanillaRenderer extends BaseRenderer {
     if (!this.container) return;
 
     // Capture current scroll position before cleanup
-    // 在清理 DOM 前保存当前滚动位置
     const scrollPos = this.getScrollPosition();
 
     // Cleanup previous interaction handlers to prevent memory leaks
@@ -85,25 +102,11 @@ export class VanillaRenderer extends BaseRenderer {
     this.taskElements.clear();
     this.dependencyElements.clear();
 
-    // Create main container
+    // Create main container (layout styles in base.css)
     this.mainContainer = createElement("div", "gantt");
-    setStyles(this.mainContainer, {
-      display: "flex",
-      flexDirection: "column",
-      height: "100%",
-      overflow: "hidden",
-      fontFamily:
-        "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-    });
 
-    // Create wrapper (contains sidebar + main)
+    // Create wrapper (contains sidebar + main) - layout styles in base.css
     const wrapper = createElement("div", "gantt__wrapper");
-    setStyles(wrapper, {
-      display: "flex",
-      flex: "1",
-      minHeight: "0",
-      overflow: "hidden",
-    });
 
     // Create sidebar (if visible)
     if (config.sidebar.visible) {
@@ -111,31 +114,19 @@ export class VanillaRenderer extends BaseRenderer {
       wrapper.appendChild(this.sidebar);
     }
 
-    // Create main chart area
+    // Create main chart area (layout styles in base.css)
     const chartMain = createElement("div", "gantt__main");
-    setStyles(chartMain, {
-      flex: "1",
-      display: "flex",
-      flexDirection: "column",
-      minWidth: "0",
-      overflow: "hidden",
-    });
 
     // Timeline header
     this.timelineHeader = this.renderTimelineHeader();
     chartMain.appendChild(this.timelineHeader);
 
-    // Scrollable chart area
+    // Scrollable chart area (layout styles in base.css)
     this.scrollContainer = createElement("div", "gantt__scroll-container");
-    setStyles(this.scrollContainer, {
-      flex: "1",
-      overflow: "auto",
-      position: "relative",
-    });
 
+    // Canvas - only dynamic dimensions need to be set in JS
     this.chartArea = createElement("div", "gantt__canvas");
     setStyles(this.chartArea, {
-      position: "relative",
       width: `${this.engine.getTotalWidth()}px`,
       height: `${this.engine.getTotalHeight()}px`,
     });
@@ -158,6 +149,11 @@ export class VanillaRenderer extends BaseRenderer {
 
     this.scrollContainer.appendChild(this.chartArea);
     chartMain.appendChild(this.scrollContainer);
+
+    // Feature 3: Sticky indicators layer (styles in base.css)
+    // Positioned relative to chartMain to stay fixed relative to viewport
+    this.indicatorLayer = createElement("div", "gantt__indicators");
+    chartMain.appendChild(this.indicatorLayer);
     wrapper.appendChild(chartMain);
     this.mainContainer.appendChild(wrapper);
 
@@ -166,14 +162,17 @@ export class VanillaRenderer extends BaseRenderer {
     // Setup scroll sync
     this.setupScrollSync();
 
-    // Restore scroll position
-    // 临时禁用 CSS scroll-behavior: smooth，确保滚动位置恢复是瞬时的
-    if (this.scrollContainer && (scrollPos.x > 0 || scrollPos.y > 0)) {
-      this.scrollContainer.style.scrollBehavior = "auto";
-      this.scrollContainer.scrollLeft = scrollPos.x;
-      this.scrollContainer.scrollTop = scrollPos.y;
-      // 恢复原有的 scroll-behavior（由 CSS 控制）
-      this.scrollContainer.style.scrollBehavior = "";
+    // Restore scroll position after browser layout completes
+    // Direct property assignment requires the element to be in the render tree
+    // Using requestAnimationFrame ensures the DOM is fully laid out before scrolling
+    if (scrollPos.x > 0 || scrollPos.y > 0) {
+      const container = this.scrollContainer;
+      requestAnimationFrame(() => {
+        if (container) {
+          container.scrollLeft = scrollPos.x;
+          container.scrollTop = scrollPos.y;
+        }
+      });
     }
 
     // Setup interaction handlers
@@ -182,194 +181,267 @@ export class VanillaRenderer extends BaseRenderer {
 
   /**
    * Render the sidebar
+   *
+   * Supports custom renderers via config.customRenderers:
+   * - sidebarHeader: Custom header rendering
+   * - sidebarRow: Custom row rendering for tasks and groups
    */
   private renderSidebar(): HTMLElement {
     const config = this.engine.getConfig();
     const rows = this.engine.getRows();
+    const customRenderers = config.customRenderers;
 
+    // Sidebar container (layout styles in sidebar.css, only width is dynamic)
     const sidebar = createElement("div", "gantt__sidebar");
     setStyles(sidebar, {
       width: `${config.sidebar.width}px`,
-      flexShrink: "0",
-      borderRight: "1px solid #e2e8f0",
-      display: "flex",
-      flexDirection: "column",
-      backgroundColor: "#fff",
     });
 
-    // Sidebar header
-    const header = createElement("div", "gantt__sidebar-header");
-    setStyles(header, {
-      height: "50px",
-      borderBottom: "1px solid #e2e8f0",
-      backgroundColor: "#f8fafc",
-      display: "flex",
-      alignItems: "center",
-      padding: "0 16px",
-      fontWeight: "600",
-      fontSize: config.theme.fontSize.sidebar,
-      color: "#64748b",
-    });
-    header.textContent = "任务名称";
+    // Sidebar header - check for custom renderer
+    let header: HTMLElement | null = null;
+    if (customRenderers?.sidebarHeader) {
+      header = customRenderers.sidebarHeader();
+    }
+    if (!header) {
+      // Default header rendering
+      header = this.renderDefaultSidebarHeader();
+    }
     sidebar.appendChild(header);
 
-    // Sidebar content
+    // Sidebar content (styles in sidebar.css)
     const content = createElement("div", "gantt__sidebar-content");
-    setStyles(content, {
-      flex: "1",
-      overflowY: "hidden",
-      overflowX: "hidden",
-    });
 
     for (const row of rows) {
-      const rowEl = createElement("div", "gantt__sidebar-row");
-      setStyles(rowEl, {
-        height: `${row.height}px`,
-        display: "flex",
-        alignItems: "center",
-        padding: "0 16px",
-        paddingLeft: `${16 + row.depth * 16}px`,
-        borderBottom: "1px solid #f1f5f9",
-        cursor: row.type === "group" ? "pointer" : "default",
-        backgroundColor: row.type === "group" ? "#f8fafc" : "#fff",
-        transition: "background-color 0.15s",
-      });
+      let rowEl: HTMLElement | null = null;
 
-      if (row.type === "group" && row.group) {
-        // Group header
-        const icon = createElement("span", "gantt__sidebar-toggle");
-        icon.textContent = row.group.collapsed ? "▶" : "▼";
-        setStyles(icon, {
-          marginRight: "8px",
-          fontSize: "10px",
-          color: "#94a3b8",
-        });
-        rowEl.appendChild(icon);
+      // Check for custom row renderer
+      if (customRenderers?.sidebarRow) {
+        const ctx: SidebarRowRenderContext = {
+          row,
+          task: row.task,
+          group: row.group,
+          depth: row.depth,
+          isExpanded: row.type === "group" ? !row.group?.collapsed : undefined,
+        };
+        rowEl = customRenderers.sidebarRow(ctx);
+      }
 
-        const label = createElement("span", "gantt__sidebar-row-label");
-        label.textContent = row.group.name;
-        setStyles(label, {
-          fontWeight: "600",
-          fontSize: "12px",
-          color: "#475569",
-        });
-        rowEl.appendChild(label);
-
-        // Toggle on click
-        rowEl.addEventListener("click", () => {
-          this.engine.toggleGroup(row.group!.id);
-        });
-      } else if (row.type === "task" && row.task) {
-        // Task row
-        const label = createElement("span", "gantt__sidebar-row-label");
-        label.textContent = row.task.name;
-        setStyles(label, {
-          fontSize: config.theme.fontSize.sidebar,
-          color: "#334155",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        });
-        rowEl.appendChild(label);
-
-        // Hover effect
-        rowEl.addEventListener("mouseenter", () => {
-          rowEl.style.backgroundColor = "#f1f5f9";
-        });
-        rowEl.addEventListener("mouseleave", () => {
-          rowEl.style.backgroundColor = "#fff";
-        });
+      if (rowEl) {
+        // Attach necessary event handlers to custom element
+        this.attachSidebarRowEvents(rowEl, row);
+      } else {
+        // Default row rendering
+        rowEl = this.renderDefaultSidebarRow(row);
       }
 
       content.appendChild(rowEl);
     }
 
     sidebar.appendChild(content);
+
+    // Feature 5: Add Task button in sidebar footer (styles in sidebar.css)
+    if (config.sidebar.showAddButton !== false) {
+      const footer = createElement("div", "gantt__sidebar-footer");
+
+      const addButton = createElement("button", "gantt__btn-add-task");
+      addButton.textContent = config.sidebar.addButtonLabel || "+ Add Task";
+      // Hover effect handled by CSS :hover pseudo-class
+
+      // Click handler - call the onTaskAdd callback if provided
+      addButton.addEventListener("click", () => {
+        const onTaskAdd = this.engine.getConfig().onTaskAdd;
+        if (onTaskAdd) {
+          onTaskAdd();
+        } else {
+          // Default behavior: add a new task with today's date
+          const today = new Date();
+          const tomorrow = new Date(today);
+          tomorrow.setDate(tomorrow.getDate() + 1);
+
+          const formatDate = (d: Date): string => {
+            const iso = d.toISOString();
+            return iso.split("T")[0] ?? iso.slice(0, 10);
+          };
+
+          const newTask: GanttTask = {
+            id: `task-${Date.now()}`,
+            name: "New Task",
+            start: formatDate(today),
+            end: formatDate(tomorrow),
+            progress: 0,
+            status: "pending",
+          };
+          this.engine.addTask(newTask);
+          // Trigger re-render to show the new task immediately
+          this.render();
+        }
+      });
+
+      footer.appendChild(addButton);
+      sidebar.appendChild(footer);
+    }
+
     return sidebar;
   }
 
   /**
+   * Render the default sidebar header (styles in sidebar.css)
+   */
+  private renderDefaultSidebarHeader(): HTMLElement {
+    const header = createElement("div", "gantt__sidebar-header");
+    header.textContent = "Task Name";
+    return header;
+  }
+
+  /**
+   * Render a default sidebar row (task or group)
+   * Base styles in sidebar.css, only dynamic values set here
+   */
+  private renderDefaultSidebarRow(row: RowItem): HTMLElement {
+    const rowEl = createElement("div", "gantt__sidebar-row");
+
+    // Add modifier class for group rows
+    if (row.type === "group") {
+      rowEl.classList.add("gantt__sidebar-row--group");
+    }
+
+    // Dynamic styles: height and indentation based on row data
+    setStyles(rowEl, {
+      height: `${row.height}px`,
+      paddingLeft: `${16 + row.depth * 16}px`,
+    });
+
+    if (row.type === "group" && row.group) {
+      // Group header - toggle icon and label
+      const icon = createElement("span", "gantt__sidebar-toggle");
+      icon.textContent = row.group.collapsed ? "▶" : "▼";
+      if (row.group.collapsed) {
+        icon.classList.add("gantt__sidebar-toggle--collapsed");
+      }
+      rowEl.appendChild(icon);
+
+      const label = createElement("span", "gantt__sidebar-row-label");
+      label.textContent = row.group.name;
+      rowEl.appendChild(label);
+    } else if (row.type === "task" && row.task) {
+      // Task row - label only
+      const label = createElement("span", "gantt__sidebar-row-label");
+      label.textContent = row.task.name;
+      rowEl.appendChild(label);
+    }
+
+    // Attach event handlers
+    this.attachSidebarRowEvents(rowEl, row);
+
+    return rowEl;
+  }
+
+  /**
+   * Attach event handlers to a sidebar row element
+   *
+   * This is used for both default and custom rendered rows to ensure
+   * consistent behavior (group toggle, task scroll, hover effects).
+   */
+  private attachSidebarRowEvents(el: HTMLElement, row: RowItem): void {
+    if (row.type === "group" && row.group) {
+      // Toggle group on click
+      el.addEventListener("click", () => {
+        this.engine.toggleGroup(row.group!.id);
+      });
+    } else if (row.type === "task" && row.task) {
+      // Click to scroll to task position in timeline
+      const task = row.task;
+      el.addEventListener("click", () => {
+        this.scrollToTask(task);
+      });
+
+      // Hover effect (only for task rows without custom background)
+      const originalBg = el.style.backgroundColor;
+      el.addEventListener("mouseenter", () => {
+        if (
+          el.style.backgroundColor === originalBg ||
+          el.style.backgroundColor === "#fff" ||
+          el.style.backgroundColor === "rgb(255, 255, 255)"
+        ) {
+          el.style.backgroundColor = "#f1f5f9";
+        }
+      });
+      el.addEventListener("mouseleave", () => {
+        if (
+          el.style.backgroundColor === "#f1f5f9" ||
+          el.style.backgroundColor === "rgb(241, 245, 249)"
+        ) {
+          el.style.backgroundColor = originalBg || "#fff";
+        }
+      });
+    }
+  }
+
+  /**
    * Render the timeline header
+   * Base styles in timeline.css, only dynamic width set here
    */
   private renderTimelineHeader(): HTMLElement {
+    const config = this.engine.getConfig();
+    const customRenderers = config.customRenderers;
     const headerCells = this.engine.getHeaderCells();
 
     const header = createElement("div", "gantt__header");
-    setStyles(header, {
-      height: "50px",
-      borderBottom: "1px solid #e2e8f0",
-      backgroundColor: "#fff",
-      overflow: "hidden",
-      position: "relative",
-    });
 
+    // Header wrapper - only dynamic width needs JS
     const inner = createElement("div", "gantt__header-wrapper");
     setStyles(inner, {
       width: `${this.engine.getTotalWidth()}px`,
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
     });
 
-    // Primary header row
+    // Primary header row (styles in timeline.css)
     const primaryRow = createElement("div", "gantt__header-primary");
-    setStyles(primaryRow, {
-      flex: "1",
-      display: "flex",
-      borderBottom: "1px solid #f1f5f9",
-    });
 
     for (const cell of headerCells.primary) {
-      const cellEl = createElement("div", "gantt__header-cell");
-      setStyles(cellEl, {
-        position: "absolute",
-        left: `${cell.x}px`,
-        width: `${cell.width}px`,
-        height: "25px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: "12px",
-        fontWeight: "600",
-        color: "#475569",
-        borderRight: "1px solid #f1f5f9",
-      });
-      cellEl.textContent = cell.label;
+      let cellEl: HTMLElement | null = null;
+
+      // Check for custom renderer
+      if (customRenderers?.headerCell) {
+        const ctx: HeaderCellRenderContext = { cell, level: "primary" };
+        cellEl = customRenderers.headerCell(ctx);
+      }
+
+      if (cellEl) {
+        // Ensure custom element has correct positioning (dynamic)
+        cellEl.style.position = "absolute";
+        cellEl.style.left = `${cell.x}px`;
+        cellEl.style.width = `${cell.width}px`;
+      } else {
+        // Default rendering
+        cellEl = this.renderDefaultHeaderCell(cell, "primary");
+      }
+
       primaryRow.appendChild(cellEl);
     }
     inner.appendChild(primaryRow);
 
-    // Secondary header row
+    // Secondary header row (styles in timeline.css)
     const secondaryRow = createElement("div", "gantt__header-secondary");
-    setStyles(secondaryRow, {
-      flex: "1",
-      display: "flex",
-      position: "relative",
-    });
 
     for (const cell of headerCells.secondary) {
-      const cellEl = createElement(
-        "div",
-        "gantt__header-cell gantt__header-cell--secondary",
-      );
-      setStyles(cellEl, {
-        position: "absolute",
-        left: `${cell.x}px`,
-        width: `${cell.width}px`,
-        height: "25px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: "11px",
-        color: cell.isWeekend ? "#94a3b8" : "#64748b",
-        borderRight: "1px solid #f1f5f9",
-        backgroundColor: cell.isToday
-          ? "#eff6ff"
-          : cell.isWeekend
-            ? "#fafafa"
-            : "transparent",
-      });
-      cellEl.textContent = cell.label;
+      let cellEl: HTMLElement | null = null;
+
+      // Check for custom renderer
+      if (customRenderers?.headerCell) {
+        const ctx: HeaderCellRenderContext = { cell, level: "secondary" };
+        cellEl = customRenderers.headerCell(ctx);
+      }
+
+      if (cellEl) {
+        // Ensure custom element has correct positioning (dynamic)
+        cellEl.style.position = "absolute";
+        cellEl.style.left = `${cell.x}px`;
+        cellEl.style.width = `${cell.width}px`;
+      } else {
+        // Default rendering
+        cellEl = this.renderDefaultHeaderCell(cell, "secondary");
+      }
+
       secondaryRow.appendChild(cellEl);
     }
     inner.appendChild(secondaryRow);
@@ -379,16 +451,121 @@ export class VanillaRenderer extends BaseRenderer {
   }
 
   /**
+   * Render a default header cell
+   * Base styles in timeline.css, only dynamic position/width set here
+   */
+  private renderDefaultHeaderCell(
+    cell: HeaderCell,
+    level: "primary" | "secondary",
+  ): HTMLElement {
+    const config = this.engine.getConfig();
+    const dayFilter = config.dayFilter;
+
+    // Get filter result for this cell (only for secondary level which represents days)
+    const filterResult =
+      level === "secondary" && dayFilter
+        ? this.getDayFilterResult(cell.start, cell.isWeekend)
+        : null;
+
+    // Build class name
+    let className =
+      level === "primary"
+        ? "gantt__header-cell"
+        : "gantt__header-cell gantt__header-cell--secondary";
+
+    // Add state-based classes
+    if (cell.isWeekend) {
+      className += " gantt__header-cell--weekend";
+    }
+    if (cell.isToday) {
+      className += " gantt__header-cell--today";
+    }
+
+    // Add filter-provided class names
+    if (filterResult?.className) {
+      className += ` ${filterResult.className}`;
+    }
+
+    const cellEl = createElement("div", className);
+
+    // Dynamic positioning (must be in JS)
+    const dynamicStyles: Record<string, string> = {
+      position: "absolute",
+      left: `${cell.x}px`,
+      width: `${cell.width}px`,
+    };
+
+    // Merge filter-provided styles if any (they override CSS defaults)
+    if (filterResult?.style) {
+      Object.assign(dynamicStyles, filterResult.style);
+    }
+
+    setStyles(cellEl, dynamicStyles);
+
+    // Use filter-provided label if available, otherwise default
+    cellEl.textContent = filterResult?.label ?? cell.label;
+    return cellEl;
+  }
+
+  /**
+   * Get day filter result for a given date
+   *
+   * Builds the TimeFilterContext and calls the dayFilter function.
+   */
+  private getDayFilterResult(
+    date: Date,
+    isWeekend: boolean,
+  ): TimeFilterResult | null {
+    const config = this.engine.getConfig();
+    const dayFilter = config.dayFilter;
+
+    if (!dayFilter) return null;
+
+    const dayOfWeek = date.getDay();
+
+    // Calculate ISO week number
+    const getWeekNumber = (d: Date): number => {
+      const tempDate = new Date(d.getTime());
+      tempDate.setHours(0, 0, 0, 0);
+      tempDate.setDate(tempDate.getDate() + 3 - ((tempDate.getDay() + 6) % 7));
+      const week1 = new Date(tempDate.getFullYear(), 0, 4);
+      return (
+        1 +
+        Math.round(
+          ((tempDate.getTime() - week1.getTime()) / 86400000 -
+            3 +
+            ((week1.getDay() + 6) % 7)) /
+            7,
+        )
+      );
+    };
+
+    const context: TimeFilterContext = {
+      isWeekend,
+      dayOfWeek,
+      weekOfYear: getWeekNumber(date),
+      monthOfYear: date.getMonth() + 1,
+      year: date.getFullYear(),
+    };
+
+    return dayFilter(date, context) ?? null;
+  }
+
+  /**
    * Render the background grid
+   * Base styles in timeline.css, only dynamic gradient needs JS
    */
   private renderGridLayer(): HTMLElement {
+    const config = this.engine.getConfig();
     const columnWidth = this.engine.getViewPreset().columnWidth;
+    const dayFilter = config.dayFilter;
 
+    // Grid container (base styles in timeline.css)
     const grid = createElement("div", "gantt__grid");
-    setStyles(grid, {
-      position: "absolute",
-      inset: "0",
-      pointerEvents: "none",
+
+    // Grid lines - dynamic gradient based on columnWidth
+    const gridLines = createElement("div", "gantt__grid-lines");
+    setStyles(gridLines, {
       backgroundImage: `repeating-linear-gradient(
         to right,
         transparent,
@@ -398,28 +575,73 @@ export class VanillaRenderer extends BaseRenderer {
       )`,
       backgroundSize: `${columnWidth}px 100%`,
     });
+    grid.appendChild(gridLines);
+
+    // Column overlays (weekend + dayFilter styles) - base styles in timeline.css
+    const headerCells = this.engine.getHeaderCells().secondary;
+    const fragment = document.createDocumentFragment();
+
+    for (const cell of headerCells) {
+      const filterResult = dayFilter
+        ? this.getDayFilterResult(cell.start, cell.isWeekend)
+        : null;
+
+      // Determine if we need an overlay for this column
+      const needsWeekendOverlay = config.showNonWorkingTime && cell.isWeekend;
+      const needsFilterOverlay = filterResult?.style || filterResult?.className;
+
+      if (needsWeekendOverlay || needsFilterOverlay) {
+        // Build class name (base styles in timeline.css)
+        let className = "gantt__column-overlay";
+        if (cell.isWeekend && config.showNonWorkingTime) {
+          className += " gantt__weekend-overlay";
+        }
+        if (filterResult?.className) {
+          className += ` ${filterResult.className}`;
+        }
+
+        const overlay = createElement("div", className);
+
+        // Only dynamic positioning needs JS
+        const dynamicStyles: Record<string, string> = {
+          left: `${cell.x}px`,
+          width: `${cell.width}px`,
+        };
+
+        // Merge filter-provided styles (they override CSS defaults)
+        if (filterResult?.style) {
+          Object.assign(dynamicStyles, filterResult.style);
+        }
+
+        setStyles(overlay, dynamicStyles);
+        fragment.appendChild(overlay);
+      }
+    }
+
+    if (fragment.hasChildNodes()) {
+      grid.appendChild(fragment);
+    }
 
     return grid;
   }
 
   /**
    * Render the dependency lines layer
+   *
+   * Supports custom renderers via config.customRenderers.dependency
    */
   private renderDependencyLayer(): SVGSVGElement {
     const config = this.engine.getConfig();
+    const customRenderers = config.customRenderers;
     const paths = this.engine.getDependencyPaths();
+    const tasks = this.engine.getTasks();
+    const coords = this.engine.getAllTaskCoordinates();
 
+    // SVG container (base styles in dependencies.css, only dynamic dimensions here)
     const svg = createSvgElement("svg", "gantt__dependencies");
     setAttributes(svg, {
       width: this.engine.getTotalWidth(),
       height: this.engine.getTotalHeight(),
-    });
-    setStyles(svg as unknown as HTMLElement, {
-      position: "absolute",
-      top: "0",
-      left: "0",
-      pointerEvents: "none",
-      overflow: "visible",
     });
 
     // Arrow marker definition
@@ -444,21 +666,45 @@ export class VanillaRenderer extends BaseRenderer {
 
     // Draw paths
     for (const pathData of paths) {
-      const pathEl = createSvgElement("path");
-      setAttributes(pathEl, {
-        d: pathData.path,
-        fill: "none",
-        stroke: config.dependencies.color,
-        "stroke-width": String(config.dependencies.strokeWidth),
-        "marker-end": config.dependencies.showArrows
-          ? "url(#gantt-arrowhead)"
-          : undefined,
-      });
+      let pathEl: SVGElement | null = null;
+
+      // Check for custom renderer
+      if (customRenderers?.dependency) {
+        const fromTask = tasks.find((t) => t.id === pathData.fromId);
+        const toTask = tasks.find((t) => t.id === pathData.toId);
+        const fromCoords = coords.get(pathData.fromId);
+        const toCoords = coords.get(pathData.toId);
+
+        if (fromTask && toTask && fromCoords && toCoords) {
+          const ctx: CustomDependencyRenderContext = {
+            from: fromTask,
+            to: toTask,
+            fromCoords,
+            toCoords,
+            path: pathData.path,
+          };
+          pathEl = customRenderers.dependency(ctx);
+        }
+      }
+
+      if (!pathEl) {
+        // Default rendering
+        pathEl = createSvgElement("path");
+        setAttributes(pathEl, {
+          d: pathData.path,
+          fill: "none",
+          stroke: config.dependencies.color,
+          "stroke-width": String(config.dependencies.strokeWidth),
+          "marker-end": config.dependencies.showArrows
+            ? "url(#gantt-arrowhead)"
+            : undefined,
+        });
+      }
 
       // Use "::" as separator to avoid conflicts with task IDs containing hyphens
       this.dependencyElements.set(
         `${pathData.fromId}::${pathData.toId}`,
-        pathEl,
+        pathEl as SVGPathElement,
       );
       svg.appendChild(pathEl);
     }
@@ -467,17 +713,13 @@ export class VanillaRenderer extends BaseRenderer {
   }
 
   /**
-   * Render the tasks layer
+   * Render the tasks layer (styles in tasks.css)
    */
   private renderTasksLayer(): HTMLElement {
     const coords = this.engine.getAllTaskCoordinates();
     const tasks = this.engine.getTasks();
 
     const layer = createElement("div", "gantt__tasks");
-    setStyles(layer, {
-      position: "absolute",
-      inset: "0",
-    });
 
     for (const task of tasks) {
       const taskCoords = coords.get(task.id);
@@ -493,6 +735,14 @@ export class VanillaRenderer extends BaseRenderer {
 
   /**
    * Render a single task bar
+   *
+   * Architecture: Separates core layout (positioning) from visual rendering
+   * - Core layout (left/top/width/height) is ALWAYS applied first
+   * - Visual rendering (colors, labels, handles) is done via defaultRender()
+   * - onRenderTask hook can augment or replace visual rendering
+   *
+   * This ensures tasks are always positioned correctly even if user
+   * doesn't call defaultRender() in their custom hook.
    */
   private renderTaskBar(task: GanttTask, coords: TaskCoordinates): HTMLElement {
     const config = this.engine.getConfig();
@@ -501,120 +751,130 @@ export class VanillaRenderer extends BaseRenderer {
     const el = createElement("div", "gantt__task");
     el.dataset["taskId"] = task.id;
 
-    setStyles(el, {
-      position: "absolute",
-      left: `${coords.x}px`,
-      top: `${coords.y}px`,
-      width: `${coords.width}px`,
-      height: `${coords.height}px`,
-      backgroundColor: task.color || statusColor,
-      borderRadius: "4px",
-      cursor: "grab",
-      display: "flex",
-      alignItems: "center",
-      padding: "0 8px",
-      overflow: "hidden",
-      boxShadow: "0 1px 2px rgba(0,0,0,0.1)",
-      transition: this.options.animate ? "box-shadow 0.1s" : "none",
-      userSelect: "none",
-    });
+    // =======================================================================
+    // 1. Core Layout: ALWAYS apply positioning (ensures task is visible)
+    // =======================================================================
+    if (task.milestone) {
+      // Milestone: diamond shape, centered on the time point
+      el.classList.add("gantt__task--milestone");
+      const milestoneSize = Math.min(coords.height - 8, 20);
+      const centerY = coords.y + (coords.height - milestoneSize) / 2;
 
-    // Progress bar
-    if (task.progress !== undefined && task.progress > 0) {
-      const progress = createElement("div", "gantt__task-progress");
-      setStyles(progress, {
-        position: "absolute",
-        left: "0",
-        top: "0",
-        bottom: "0",
-        width: `${task.progress}%`,
-        backgroundColor: "rgba(0,0,0,0.1)",
-        pointerEvents: "none",
+      setStyles(el, {
+        left: `${coords.x - milestoneSize / 2}px`,
+        top: `${centerY}px`,
+        width: `${milestoneSize}px`,
+        height: `${milestoneSize}px`,
       });
-      el.appendChild(progress);
+    } else {
+      // Regular task bar
+      setStyles(el, {
+        left: `${coords.x}px`,
+        top: `${coords.y}px`,
+        width: `${coords.width}px`,
+        height: `${coords.height}px`,
+      });
     }
 
-    // Task label
-    const label = createElement("span", "gantt__task-label");
-    label.textContent = task.name;
-    setStyles(label, {
-      position: "relative",
-      fontSize: config.theme.fontSize.task,
-      fontWeight: "500",
-      color: "#fff",
-      whiteSpace: "nowrap",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      textShadow: "0 1px 1px rgba(0,0,0,0.2)",
-    });
-    el.appendChild(label);
+    // =======================================================================
+    // 2. Default Render: Visual styles and internal structure
+    // =======================================================================
+    const defaultRender = () => {
+      // Milestone only needs background color
+      if (task.milestone) {
+        setStyles(el, {
+          backgroundColor: task.color || undefined,
+        });
+        return;
+      }
 
-    // Resize handles
-    const leftHandle = createElement(
-      "div",
-      "gantt__task-resize gantt__task-resize--start",
-    );
-    setStyles(leftHandle, {
-      position: "absolute",
-      left: "0",
-      top: "0",
-      bottom: "0",
-      width: "6px",
-      cursor: "ew-resize",
-      opacity: "0",
-      transition: "opacity 0.15s",
-    });
-    leftHandle.dataset["handle"] = "resize-start";
-    el.appendChild(leftHandle);
+      // Background color
+      setStyles(el, {
+        backgroundColor: task.color || statusColor,
+      });
 
-    const rightHandle = createElement(
-      "div",
-      "gantt__task-resize gantt__task-resize--end",
-    );
-    setStyles(rightHandle, {
-      position: "absolute",
-      right: "0",
-      top: "0",
-      bottom: "0",
-      width: "6px",
-      cursor: "ew-resize",
-      opacity: "0",
-      transition: "opacity 0.15s",
-    });
-    rightHandle.dataset["handle"] = "resize-end";
-    el.appendChild(rightHandle);
+      // Progress bar
+      if (task.progress !== undefined && task.progress > 0) {
+        const progress = createElement("div", "gantt__task-progress");
+        setStyles(progress, {
+          width: `${task.progress}%`,
+        });
+        el.appendChild(progress);
+      }
 
-    // Show handles on hover
-    el.addEventListener("mouseenter", () => {
-      leftHandle.style.opacity = "1";
-      rightHandle.style.opacity = "1";
-      leftHandle.style.backgroundColor = "rgba(255,255,255,0.3)";
-      rightHandle.style.backgroundColor = "rgba(255,255,255,0.3)";
-    });
+      // Task label
+      const label = createElement("span", "gantt__task-label");
+      label.textContent = task.name;
+      el.appendChild(label);
 
-    el.addEventListener("mouseleave", () => {
-      leftHandle.style.opacity = "0";
-      rightHandle.style.opacity = "0";
-    });
+      // Resize handles
+      const leftHandle = createElement(
+        "div",
+        "gantt__task-resize gantt__task-resize--start",
+      );
+      leftHandle.dataset["handle"] = "resize-start";
+      el.appendChild(leftHandle);
+
+      const rightHandle = createElement(
+        "div",
+        "gantt__task-resize gantt__task-resize--end",
+      );
+      rightHandle.dataset["handle"] = "resize-end";
+      el.appendChild(rightHandle);
+
+      // Dependency connection anchors
+      if (config.dependencies.enabled) {
+        const sourceAnchor = createElement(
+          "div",
+          "gantt__dep-anchor gantt__dep-anchor--source",
+        );
+        sourceAnchor.dataset["anchorType"] = "source";
+        sourceAnchor.dataset["taskId"] = task.id;
+
+        const targetAnchor = createElement(
+          "div",
+          "gantt__dep-anchor gantt__dep-anchor--target",
+        );
+        targetAnchor.dataset["anchorType"] = "target";
+        targetAnchor.dataset["taskId"] = task.id;
+
+        el.appendChild(sourceAnchor);
+        el.appendChild(targetAnchor);
+      }
+    };
+
+    // =======================================================================
+    // 3. Hook Integration: Allow custom rendering
+    // =======================================================================
+    if (config.onRenderTask) {
+      const ctx: TaskRenderContext = {
+        task,
+        el,
+        coords,
+        isSelected: this.engine.getSelectedTaskId() === task.id,
+        isDragging: this.isDragging && this.dragTaskId === task.id,
+        isGhost: false,
+        viewType: this.engine.getViewPreset().type,
+        defaultRender,
+      };
+      config.onRenderTask(ctx);
+    } else {
+      // No hook provided - use default rendering
+      defaultRender();
+    }
 
     return el;
   }
 
   /**
-   * Render today indicator line
+   * Render today indicator line (styles in timeline.css)
    */
   private renderTodayLine(): HTMLElement {
     const x = this.engine.getTodayPosition();
 
     const line = createElement("div", "gantt__today-marker");
+    // Only dynamic position needs JS
     setStyles(line, {
-      position: "absolute",
-      top: "0",
-      bottom: "0",
-      width: "2px",
-      backgroundColor: "#3b82f6",
-      opacity: "0.5",
-      pointerEvents: "none",
       display: x !== null ? "block" : "none",
       left: x !== null ? `${x}px` : "0",
     });
@@ -641,6 +901,98 @@ export class VanillaRenderer extends BaseRenderer {
     this.scrollContainer.addEventListener("scroll", () => {
       sidebarContent.scrollTop = this.scrollContainer!.scrollTop;
       headerInner.style.transform = `translateX(-${this.scrollContainer!.scrollLeft}px)`;
+
+      // Feature 3: Update sticky indicators on scroll
+      this.updateScrollIndicators();
+    });
+
+    // Feature 3: Initial indicators render
+    this.updateScrollIndicators();
+  }
+
+  /**
+   * Feature 3: Update sticky indicators for tasks outside the visible viewport
+   *
+   * Shows clickable indicators on the left/right edges when tasks scroll out of view.
+   * Clicking an indicator scrolls the view to bring that task into focus.
+   */
+  private updateScrollIndicators(): void {
+    if (!this.indicatorLayer || !this.scrollContainer) return;
+
+    // Clear previous indicators
+    clearElement(this.indicatorLayer);
+
+    const scrollLeft = this.scrollContainer.scrollLeft;
+    const scrollTop = this.scrollContainer.scrollTop;
+    const viewportWidth = this.scrollContainer.clientWidth;
+    const viewportHeight = this.scrollContainer.clientHeight;
+    const coords = this.engine.getAllTaskCoordinates();
+
+    // Track indicators per row to prevent overlapping (left side and right side)
+    const leftIndicatorRows = new Set<number>();
+    const rightIndicatorRows = new Set<number>();
+
+    coords.forEach((coord, taskId) => {
+      if (!coord.visible) return;
+
+      // Check if task row is within vertical viewport
+      const taskRowTop = coord.y;
+      const taskRowBottom = coord.y + coord.height;
+      const isRowVisible =
+        taskRowBottom > scrollTop && taskRowTop < scrollTop + viewportHeight;
+
+      if (!isRowVisible) return;
+
+      // Determine if task is off-screen horizontally
+      let indicatorType: "left" | "right" | null = null;
+
+      if (coord.x + coord.width < scrollLeft) {
+        // Task is completely to the left of viewport
+        indicatorType = "left";
+      } else if (coord.x > scrollLeft + viewportWidth) {
+        // Task is completely to the right of viewport
+        indicatorType = "right";
+      }
+
+      if (!indicatorType) return;
+
+      // Prevent multiple indicators in the same row on the same side
+      const rowIndex = coord.rowIndex;
+      if (indicatorType === "left" && leftIndicatorRows.has(rowIndex)) return;
+      if (indicatorType === "right" && rightIndicatorRows.has(rowIndex)) return;
+
+      if (indicatorType === "left") {
+        leftIndicatorRows.add(rowIndex);
+      } else {
+        rightIndicatorRows.add(rowIndex);
+      }
+
+      // Create indicator element (styles in base.css, hover handled by CSS)
+      const indicator = createElement(
+        "div",
+        `gantt__indicator gantt__indicator--${indicatorType}`,
+      );
+      indicator.textContent = indicatorType === "left" ? "◀" : "▶";
+
+      // Only dynamic top position needs JS (left/right handled by CSS modifier classes)
+      const indicatorY = coord.y - scrollTop + (coord.height - 20) / 2;
+      setStyles(indicator, {
+        top: `${indicatorY}px`,
+      });
+
+      // Click to scroll to task
+      indicator.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const task = this.engine.getTaskById(taskId);
+        if (task) {
+          const targetX = this.engine.scrollToDate(task.start);
+          // Center the task in the viewport
+          const centeredX = Math.max(0, targetX - viewportWidth / 4);
+          this.scrollTo(centeredX, undefined, false);
+        }
+      });
+
+      this.indicatorLayer!.appendChild(indicator);
     });
   }
 
@@ -669,6 +1021,24 @@ export class VanillaRenderer extends BaseRenderer {
 
       const taskId = taskBar.dataset["taskId"];
       if (!taskId) return;
+
+      // Feature 6: Check if clicking on a dependency anchor
+      const anchorType = target.dataset["anchorType"] as
+        | "source"
+        | "target"
+        | undefined;
+      if (anchorType && this.engine.getConfig().dependencies.enabled) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.startConnectionDrag(taskId, anchorType, e.clientX, e.clientY);
+        return;
+      }
+
+      // [Bug Fix #1] Check draggable config before processing any drag interaction
+      const draggableConfig = this.engine.getConfig().draggable;
+      if (!draggableConfig.enabled) {
+        return;
+      }
 
       const handle = target.dataset["handle"];
       const mode = (handle || "move") as "move" | "resize-start" | "resize-end";
@@ -712,6 +1082,12 @@ export class VanillaRenderer extends BaseRenderer {
     // Key insight: Always capture the latest mouse position, but only schedule
     // one rAF at a time. The rAF callback reads the latest position, not stale data.
     const handleMouseMove = (e: MouseEvent) => {
+      // Feature 6: Handle connection drag
+      if (this.isConnecting) {
+        this.updateConnectionDrag(e.clientX, e.clientY);
+        return;
+      }
+
       if (!this.isDragging) return;
 
       // Always update the latest mouse position (input capture is NOT throttled)
@@ -729,9 +1105,6 @@ export class VanillaRenderer extends BaseRenderer {
 
         const deltaX = latestMouseEvent.clientX - this.dragStartX;
         const deltaY = latestMouseEvent.clientY - this.dragStartY;
-
-        // Track current visual offset for dependency line updates
-        this.currentDragDeltaX = deltaX;
 
         // Visual Feedback: Immediate smooth movement via transform/width
         // This decouples the visual drag from the logic grid snapping
@@ -766,7 +1139,13 @@ export class VanillaRenderer extends BaseRenderer {
     };
 
     // Handle mouseup to end dragging
-    const handleMouseUp = () => {
+    const handleMouseUp = (e: MouseEvent) => {
+      // Feature 6: Handle connection drag end
+      if (this.isConnecting) {
+        this.endConnectionDrag(e);
+        return;
+      }
+
       if (!this.isDragging) return;
 
       // Cancel any pending rAF
@@ -797,7 +1176,6 @@ export class VanillaRenderer extends BaseRenderer {
       this.dragConnectedEdges = [];
       this.dragInitialTaskX = 0;
       this.dragInitialTaskWidth = 0;
-      this.currentDragDeltaX = 0;
       this.engine.endDrag();
 
       // Full re-render to ensure final state is consistent
@@ -863,6 +1241,173 @@ export class VanillaRenderer extends BaseRenderer {
       cleanup();
     }
     this.interactionCleanupFns = [];
+  }
+
+  // ==========================================================================
+  // Feature 6: Connection Drag Methods (Dependency Creation)
+  // ==========================================================================
+
+  /**
+   * Start connection drag from a task anchor
+   */
+  private startConnectionDrag(
+    taskId: string,
+    anchorType: "source" | "target",
+    _clientX: number,
+    _clientY: number,
+  ): void {
+    this.isConnecting = true;
+    this.connectionSourceId = taskId;
+    this.connectionSourceType = anchorType;
+
+    // Show all anchors during connection drag for better UX
+    this.container?.classList.add("gantt--connecting");
+
+    // Create temporary SVG line for visual feedback
+    if (!this.dependencyLayer) return;
+
+    const coords = this.engine.getTaskCoordinates(taskId);
+    if (!coords) return;
+
+    // Calculate start point based on anchor type
+    const startX = anchorType === "source" ? coords.x + coords.width : coords.x;
+    const startY = coords.y + coords.height / 2;
+
+    this.tempConnectionLine = createSvgElement("path");
+    setAttributes(this.tempConnectionLine, {
+      fill: "none",
+      stroke: "#3b82f6",
+      "stroke-width": "2",
+      "stroke-dasharray": "6,4",
+      d: `M ${startX} ${startY} L ${startX} ${startY}`,
+    });
+    setStyles(this.tempConnectionLine as unknown as HTMLElement, {
+      pointerEvents: "none",
+    });
+    this.dependencyLayer.appendChild(this.tempConnectionLine);
+  }
+
+  /**
+   * Update the temporary connection line during drag
+   */
+  private updateConnectionDrag(clientX: number, clientY: number): void {
+    if (!this.tempConnectionLine || !this.connectionSourceId || !this.chartArea)
+      return;
+
+    const coords = this.engine.getTaskCoordinates(this.connectionSourceId);
+    if (!coords) return;
+
+    // Get mouse position relative to chart area
+    // Note: getBoundingClientRect().left already accounts for scroll position
+    // (it returns the element's viewport-relative position, which shifts as we scroll)
+    // So we do NOT need to add scrollLeft/scrollTop here
+    const rect = this.chartArea.getBoundingClientRect();
+    const mouseX = clientX - rect.left;
+    const mouseY = clientY - rect.top;
+
+    // Calculate start point based on anchor type
+    const startX =
+      this.connectionSourceType === "source"
+        ? coords.x + coords.width
+        : coords.x;
+    const startY = coords.y + coords.height / 2;
+
+    // Draw bezier curve to mouse position
+    const cp1x = startX + Math.min(40, Math.abs(mouseX - startX) / 3);
+    const cp2x = mouseX - Math.min(40, Math.abs(mouseX - startX) / 3);
+    const path = `M ${startX} ${startY} C ${cp1x} ${startY}, ${cp2x} ${mouseY}, ${mouseX} ${mouseY}`;
+
+    this.tempConnectionLine.setAttribute("d", path);
+  }
+
+  /**
+   * End connection drag - create dependency if dropped on valid target
+   */
+  private endConnectionDrag(e: MouseEvent): void {
+    // Remove temporary line
+    if (this.tempConnectionLine) {
+      this.tempConnectionLine.remove();
+      this.tempConnectionLine = null;
+    }
+
+    const sourceId = this.connectionSourceId;
+    const sourceType = this.connectionSourceType;
+
+    // Reset connection state
+    this.isConnecting = false;
+    this.connectionSourceId = null;
+    this.connectionSourceType = null;
+
+    // Remove connecting state class
+    this.container?.classList.remove("gantt--connecting");
+
+    if (!sourceId) return;
+
+    // Check if we dropped on a valid target anchor
+    const target = e.target as HTMLElement;
+    let targetAnchor = target.closest(".gantt__dep-anchor") as HTMLElement;
+    const targetTaskBar = target.closest(".gantt__task") as HTMLElement;
+
+    // Smart linking: if dropped on task bar but not directly on anchor, auto-select compatible anchor
+    // This improves UX by not requiring pixel-perfect drop targeting
+    if (!targetAnchor && targetTaskBar) {
+      // Infer target anchor type based on source type (Source -> Target, Target -> Source)
+      const inferredType = sourceType === "source" ? "target" : "source";
+      targetAnchor = targetTaskBar.querySelector(
+        `.gantt__dep-anchor--${inferredType}`,
+      ) as HTMLElement;
+    }
+
+    if (!targetAnchor || !targetTaskBar) return;
+
+    const targetId = targetTaskBar.dataset["taskId"];
+    const targetType = targetAnchor.dataset["anchorType"] as
+      | "source"
+      | "target"
+      | undefined;
+
+    if (!targetId || targetId === sourceId) return;
+
+    // Validate connection direction:
+    // - If dragging from source anchor, should drop on target anchor (forward dependency)
+    // - If dragging from target anchor, should drop on source anchor (reverse direction)
+    const isValidConnection =
+      (sourceType === "source" && targetType === "target") ||
+      (sourceType === "target" && targetType === "source");
+
+    if (!isValidConnection) return;
+
+    // Determine from/to based on connection direction
+    const fromId = sourceType === "source" ? sourceId : targetId;
+    const toId = sourceType === "source" ? targetId : sourceId;
+
+    // Check for cycles before creating dependency
+    if (this.engine.dependencyGraph.wouldCreateCycle(fromId, toId)) {
+      console.warn(
+        `Cannot create dependency: would create a cycle from ${fromId} to ${toId}`,
+      );
+      return;
+    }
+
+    // Call the onDependencyCreate callback
+    const config = this.engine.getConfig();
+    if (config.onDependencyCreate) {
+      config.onDependencyCreate(fromId, toId);
+    } else {
+      // Default behavior: add dependency to the target task
+      const targetTask = this.engine.getTaskById(toId);
+      if (targetTask) {
+        const existingDeps = targetTask.dependencies || [];
+        if (!existingDeps.includes(fromId)) {
+          this.engine.updateTask(toId, {
+            dependencies: [...existingDeps, fromId],
+          });
+        }
+      }
+    }
+
+    // Re-render to show new dependency line
+    this.render();
   }
 
   /**
@@ -1091,17 +1636,39 @@ export class VanillaRenderer extends BaseRenderer {
     });
   }
 
-  scrollTo(x: number, y?: number, instant: boolean = false): void {
+  scrollTo(x: number, y?: number, _instant: boolean = false): void {
     if (!this.scrollContainer) return;
 
     const options: ScrollToOptions = {
       left: x,
-      behavior: instant ? "auto" : "smooth",
     };
     if (y !== undefined) {
       options.top = y;
     }
     this.scrollContainer.scrollTo(options);
+  }
+
+  /**
+   * Scroll the timeline to show a specific task
+   *
+   * Centers the task horizontally in the viewport with some left margin
+   * for better visibility of the task's start position.
+   *
+   * @param task - The task to scroll to
+   * @param instant - If true, scroll instantly without animation
+   */
+  scrollToTask(task: GanttTask, instant: boolean = false): void {
+    if (!this.scrollContainer) return;
+
+    // Get the task's x position from the engine
+    const x = this.engine.scrollToDate(task.start);
+
+    // Calculate viewport width and position the task with some left margin
+    // This ensures the task start is visible and not at the very edge
+    const viewportWidth = this.scrollContainer.clientWidth;
+    const targetX = Math.max(0, x - viewportWidth / 4);
+
+    this.scrollTo(targetX, undefined, instant);
   }
 
   getScrollPosition(): { x: number; y: number } {

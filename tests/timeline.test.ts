@@ -210,4 +210,131 @@ describe("TimeAxis", () => {
       expect(weekWidth).not.toBe(dayWidth);
     });
   });
+
+  describe("non-continuous timeline (dayFilter with hidden)", () => {
+    it("should reduce total width when weekends are hidden", () => {
+      const timeRange = createTimeRange("2024-01-01", "2024-01-08"); // Mon-Sun (7 days)
+
+      // Without filter: 7 days
+      const axisWithoutFilter = new TimeAxis(
+        adapter,
+        timeRange,
+        VIEW_PRESETS.day,
+      );
+      const fullWidth = axisWithoutFilter.getTotalWidth();
+
+      // With weekend filter: 5 days (hide Sat/Sun)
+      const weekendFilter = (_date: Date, ctx: { isWeekend: boolean }) =>
+        ctx.isWeekend ? { hidden: true } : null;
+      const axisWithFilter = new TimeAxis(
+        adapter,
+        timeRange,
+        VIEW_PRESETS.day,
+        weekendFilter,
+      );
+      const reducedWidth = axisWithFilter.getTotalWidth();
+
+      // 5/7 of the original width
+      expect(reducedWidth).toBeLessThan(fullWidth);
+      expect(reducedWidth).toBe(5 * VIEW_PRESETS.day.columnWidth);
+    });
+
+    it("should collapse hidden dates in dateToPixel", () => {
+      const timeRange = createTimeRange("2024-01-01", "2024-01-15");
+
+      const weekendFilter = (_date: Date, ctx: { isWeekend: boolean }) =>
+        ctx.isWeekend ? { hidden: true } : null;
+      const axis = new TimeAxis(
+        adapter,
+        timeRange,
+        VIEW_PRESETS.day,
+        weekendFilter,
+      );
+
+      // Friday Jan 5 and Monday Jan 8 should be adjacent in visual space
+      const fridayX = axis.dateToPixel(new Date("2024-01-05T23:59:59"));
+      const saturdayX = axis.dateToPixel(new Date("2024-01-06"));
+      const mondayX = axis.dateToPixel(new Date("2024-01-08"));
+
+      // Saturday and Sunday are hidden, so their X positions should be collapsed
+      // The gap between Friday end and Monday start should be minimal
+      expect(saturdayX).toBeCloseTo(fridayX, 0);
+      expect(mondayX - fridayX).toBeLessThan(VIEW_PRESETS.day.columnWidth * 2);
+    });
+
+    it("should correctly count working days", () => {
+      const timeRange = createTimeRange("2024-01-01", "2024-01-15");
+
+      const weekendFilter = (_date: Date, ctx: { isWeekend: boolean }) =>
+        ctx.isWeekend ? { hidden: true } : null;
+      const axis = new TimeAxis(
+        adapter,
+        timeRange,
+        VIEW_PRESETS.day,
+        weekendFilter,
+      );
+
+      // Jan 1-7: Mon-Sun = 5 working days
+      const workDays = axis.getWorkingDays(
+        new Date("2024-01-01"),
+        new Date("2024-01-08"),
+      );
+      expect(workDays).toBe(5);
+    });
+
+    it("should correctly add working days", () => {
+      const timeRange = createTimeRange("2024-01-01", "2024-01-31");
+
+      const weekendFilter = (_date: Date, ctx: { isWeekend: boolean }) =>
+        ctx.isWeekend ? { hidden: true } : null;
+      const axis = new TimeAxis(
+        adapter,
+        timeRange,
+        VIEW_PRESETS.day,
+        weekendFilter,
+      );
+
+      // Add 5 working days from Monday Jan 1
+      // Should land on Monday Jan 8 (skipping Sat/Sun)
+      const result = axis.addWorkingDays(new Date("2024-01-01"), 5);
+      expect(result.getDate()).toBe(8);
+    });
+
+    it("should identify hidden dates", () => {
+      const timeRange = createTimeRange("2024-01-01", "2024-01-15");
+
+      const weekendFilter = (_date: Date, ctx: { isWeekend: boolean }) =>
+        ctx.isWeekend ? { hidden: true } : null;
+      const axis = new TimeAxis(
+        adapter,
+        timeRange,
+        VIEW_PRESETS.day,
+        weekendFilter,
+      );
+
+      // Monday should be visible
+      expect(axis.isDateHidden(new Date("2024-01-01"))).toBe(false);
+
+      // Saturday should be hidden
+      expect(axis.isDateHidden(new Date("2024-01-06"))).toBe(true);
+    });
+
+    it("should update projection when dayFilter changes", () => {
+      const timeRange = createTimeRange("2024-01-01", "2024-01-08");
+      const axis = new TimeAxis(adapter, timeRange, VIEW_PRESETS.day);
+
+      // Initially no filter
+      const fullWidth = axis.getTotalWidth();
+      expect(axis.getProjection()).toBeNull();
+
+      // Add weekend filter
+      const weekendFilter = (_date: Date, ctx: { isWeekend: boolean }) =>
+        ctx.isWeekend ? { hidden: true } : null;
+      axis.setDayFilter(weekendFilter);
+
+      const reducedWidth = axis.getTotalWidth();
+      expect(reducedWidth).toBeLessThan(fullWidth);
+      expect(axis.getProjection()).not.toBeNull();
+    });
+  });
 });

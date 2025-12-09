@@ -19,6 +19,7 @@ import type {
   GanttEventType,
   GanttEventHandler,
   GanttEventPayloads,
+  FilterConfig,
 } from "../types";
 import { TaskStore } from "./TaskStore";
 import { DependencyGraph } from "./DependencyGraph";
@@ -73,6 +74,8 @@ const DEFAULT_CONFIG: Partial<ResolvedGanttConfig> = {
       { id: "name", header: "任务名称", field: "name" },
       { id: "status", header: "状态", field: "status", width: 80 },
     ],
+    showAddButton: true,
+    addButtonLabel: "+ Add Task",
   },
 };
 
@@ -118,6 +121,7 @@ export class GanttEngine<T = Date> {
   private cascadeScheduler: CascadeScheduler<T>;
   private dragState: DragState<T> | null = null;
   private selectedTaskId: string | null = null;
+  private currentFilter: FilterConfig | undefined; // Feature 7: Active filter
   private eventListeners: Map<
     GanttEventType,
     Set<GanttEventHandler<GanttEventType>>
@@ -150,24 +154,29 @@ export class GanttEngine<T = Date> {
     // 5. Calculate time range
     const timeRange = this.calculateTimeRange();
 
-    // 6. Initialize time axis
+    // 6. Initialize time axis (with dayFilter for non-continuous timeline support)
     this.timeAxis = new TimeAxis<T>(
       this.adapter,
       timeRange,
       this.config.viewPreset,
+      this.config.dayFilter,
     );
 
-    // 7. Initialize row manager
-    this.rowManager = new RowManager(this.taskStore, this.config);
+    // 7. Initialize filter from config (must be before rowManager)
+    this.currentFilter = config.filter;
 
-    // 8. Initialize cascade scheduler
+    // 8. Initialize row manager with filtered task provider
+    this.rowManager = new RowManager(this.taskStore, this.config);
+    this.rowManager.setTaskProvider(() => this.getTasks());
+
+    // 9. Initialize cascade scheduler
     this.cascadeScheduler = new CascadeScheduler<T>(
       this.taskStore,
       this.dependencyGraph,
       this.adapter,
     );
 
-    // 9. Subscribe to task store events
+    // 10. Subscribe to task store events
     this.setupStoreListeners();
   }
 
@@ -219,9 +228,17 @@ export class GanttEngine<T = Date> {
   }
 
   /**
-   * Get all tasks
+   * Get all tasks (applies current filter if set)
    */
   getTasks(): GanttTask[] {
+    const allTasks = this.taskStore.getTasks();
+    return this.applyFilter(allTasks);
+  }
+
+  /**
+   * Get all tasks without filtering (raw data)
+   */
+  getAllTasks(): GanttTask[] {
     return this.taskStore.getTasks();
   }
 
@@ -630,6 +647,83 @@ export class GanttEngine<T = Date> {
   }
 
   // ==========================================================================
+  // Feature 7: Filter Operations
+  // ==========================================================================
+
+  /**
+   * Set filter configuration
+   *
+   * @param filter - Filter configuration or undefined to clear
+   */
+  setFilter(filter: FilterConfig | undefined): void {
+    this.currentFilter = filter;
+    this.config.filter = filter;
+
+    // Rebuild row manager with filtered tasks
+    this.rowManager.rebuild();
+
+    this.emit("view:change", { preset: this.config.viewPreset });
+  }
+
+  /**
+   * Get current filter configuration
+   */
+  getFilter(): FilterConfig | undefined {
+    return this.currentFilter;
+  }
+
+  /**
+   * Clear all filters
+   */
+  clearFilter(): void {
+    this.setFilter(undefined);
+  }
+
+  /**
+   * Apply filter to tasks
+   */
+  private applyFilter(tasks: GanttTask[]): GanttTask[] {
+    if (!this.currentFilter) {
+      return tasks;
+    }
+
+    const { groups, status, resources, predicate } = this.currentFilter;
+
+    return tasks.filter((task) => {
+      // Filter by group
+      if (groups && groups.length > 0) {
+        if (!task.group || !groups.includes(task.group)) {
+          return false;
+        }
+      }
+
+      // Filter by status
+      if (status && status.length > 0) {
+        if (!task.status || !status.includes(task.status)) {
+          return false;
+        }
+      }
+
+      // Filter by resource (check metadata.resource or metadata.assignee)
+      if (resources && resources.length > 0) {
+        const taskResource =
+          (task.metadata?.resource as string) ||
+          (task.metadata?.assignee as string);
+        if (!taskResource || !resources.includes(taskResource)) {
+          return false;
+        }
+      }
+
+      // Apply custom predicate
+      if (predicate && !predicate(task)) {
+        return false;
+      }
+
+      return true;
+    });
+  }
+
+  // ==========================================================================
   // Layout Information
   // ==========================================================================
 
@@ -789,6 +883,9 @@ export class GanttEngine<T = Date> {
       showTodayLine: config.showTodayLine ?? DEFAULT_CONFIG.showTodayLine!,
       showNonWorkingTime:
         config.showNonWorkingTime ?? DEFAULT_CONFIG.showNonWorkingTime!,
+      filter: config.filter,
+      customRenderers: config.customRenderers,
+      dayFilter: config.dayFilter,
       theme: {
         ...DEFAULT_CONFIG.theme!,
         ...config.theme,
@@ -813,6 +910,7 @@ export class GanttEngine<T = Date> {
       onScroll: config.onScroll,
       onGroupToggle: config.onGroupToggle,
       onDependencyCreate: config.onDependencyCreate,
+      onTaskAdd: config.onTaskAdd,
 
       // Render hooks
       onRenderTask: config.onRenderTask,

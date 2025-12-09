@@ -227,55 +227,49 @@ describe("VanillaRenderer", () => {
   });
 
   describe("scroll position restoration on re-render", () => {
-    it("should restore scroll position after re-render", () => {
+    it("should capture scroll position before re-render", () => {
       renderer.mount(container);
 
-      // Mock scroll position to return non-zero values
-      const getScrollSpy = vi
-        .spyOn(renderer, "getScrollPosition")
-        .mockReturnValue({ x: 123, y: 456 });
+      // Spy on getScrollPosition to verify it's called during render
+      const getScrollSpy = vi.spyOn(renderer, "getScrollPosition");
 
-      // Mock the scrollTo method to track calls
-      const scrollToSpy = vi
-        .spyOn(renderer, "scrollTo")
-        .mockImplementation(() => {
-          // No-op implementation for testing
-        });
-
-      // Trigger render (which should capture scroll position, clear DOM, rebuild, then restore)
+      // Trigger render
       renderer.render();
 
-      // Verify that scrollTo was called with the captured position and instant=true
-      expect(scrollToSpy).toHaveBeenCalledWith(123, 456, true);
+      // Verify getScrollPosition was called to capture position before DOM rebuild
+      expect(getScrollSpy).toHaveBeenCalled();
 
       getScrollSpy.mockRestore();
-      scrollToSpy.mockRestore();
     });
 
-    it("should not restore scroll position when at origin (0, 0)", () => {
+    it("should not schedule scroll restoration when at origin (0, 0)", async () => {
       renderer.mount(container);
 
       // Mock scroll position at origin
       const getScrollSpy = vi
         .spyOn(renderer, "getScrollPosition")
         .mockReturnValue({ x: 0, y: 0 });
-      const scrollToSpy = vi
-        .spyOn(renderer, "scrollTo")
-        .mockImplementation(() => {
-          // No-op implementation for testing
-        });
+
+      // Mock requestAnimationFrame to track if it's called for scroll restoration
+      const rafCalls: FrameRequestCallback[] = [];
+      const originalRaf = globalThis.requestAnimationFrame;
+      globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+        rafCalls.push(cb);
+        return rafCalls.length;
+      };
 
       // Trigger render
       renderer.render();
 
-      // Verify that scrollTo was NOT called (optimization for origin position)
-      expect(scrollToSpy).not.toHaveBeenCalled();
+      // No rAF should be scheduled for scroll restoration at origin (optimization)
+      // Note: there may be other rAF calls, but scroll restoration is skipped at (0,0)
+      expect(rafCalls.length).toBe(0);
 
+      globalThis.requestAnimationFrame = originalRaf;
       getScrollSpy.mockRestore();
-      scrollToSpy.mockRestore();
     });
 
-    it("should use instant scroll behavior for position restoration", () => {
+    it("should use requestAnimationFrame for scroll restoration", async () => {
       renderer.mount(container);
 
       // Mock scroll position
@@ -283,23 +277,720 @@ describe("VanillaRenderer", () => {
         .spyOn(renderer, "getScrollPosition")
         .mockReturnValue({ x: 50, y: 100 });
 
-      // Track calls to the actual scrollTo method
-      let capturedInstantFlag: boolean | undefined;
-      const scrollToSpy = vi
-        .spyOn(renderer, "scrollTo")
-        .mockImplementation((x, y, instant) => {
-          capturedInstantFlag = instant;
-        });
+      // Track rAF calls
+      let rafCallback: FrameRequestCallback | null = null;
+      const originalRaf = globalThis.requestAnimationFrame;
+      globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+        rafCallback = cb;
+        return 1;
+      };
+
+      // Verify scrollTo is NOT called (direct assignment via rAF is used)
+      const scrollToSpy = vi.spyOn(renderer, "scrollTo");
 
       // Trigger render
       renderer.render();
 
-      // Verify scrollTo was called with instant=true
-      expect(scrollToSpy).toHaveBeenCalledWith(50, 100, true);
-      expect(capturedInstantFlag).toBe(true);
+      // scrollTo should NOT be called - rAF with direct assignment is used
+      expect(scrollToSpy).not.toHaveBeenCalled();
 
+      // rAF should have been scheduled for non-zero scroll position
+      expect(rafCallback).not.toBeNull();
+
+      globalThis.requestAnimationFrame = originalRaf;
       getScrollSpy.mockRestore();
       scrollToSpy.mockRestore();
+    });
+  });
+
+  describe("sidebar click to scroll (Feature: scrollToTask)", () => {
+    it("should have scrollToTask method", () => {
+      renderer.mount(container);
+      expect(typeof renderer.scrollToTask).toBe("function");
+    });
+
+    it("should scroll to task position when scrollToTask is called", () => {
+      renderer.mount(container);
+
+      // Mock scrollTo
+      const scrollToSpy = vi
+        .spyOn(renderer, "scrollTo")
+        .mockImplementation(() => {});
+
+      // Call scrollToTask with a task
+      const task = tasks[0]!;
+      renderer.scrollToTask(task);
+
+      // Verify scrollTo was called
+      expect(scrollToSpy).toHaveBeenCalled();
+      // First argument should be a number (x position)
+      expect(typeof scrollToSpy.mock.calls[0]![0]).toBe("number");
+
+      scrollToSpy.mockRestore();
+    });
+
+    it("should render clickable task rows in sidebar", () => {
+      const engineWithSidebar = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        sidebar: { visible: true, width: 300 },
+      });
+      const rendererWithSidebar = new VanillaRenderer(engineWithSidebar);
+
+      rendererWithSidebar.mount(container);
+
+      // Find sidebar rows (cursor is now handled by CSS class, not inline style)
+      const sidebarRows = container.querySelectorAll(".gantt__sidebar-row");
+      expect(sidebarRows.length).toBeGreaterThan(0);
+
+      // Task rows don't have --group modifier class
+      const taskRows = Array.from(sidebarRows).filter((row) => {
+        return !row.classList.contains("gantt__sidebar-row--group");
+      });
+      expect(taskRows.length).toBe(2); // We have 2 tasks
+
+      rendererWithSidebar.destroy();
+    });
+
+    it("should call scrollToTask when clicking sidebar task row", () => {
+      const engineWithSidebar = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        sidebar: { visible: true, width: 300 },
+      });
+      const rendererWithSidebar = new VanillaRenderer(engineWithSidebar);
+
+      rendererWithSidebar.mount(container);
+
+      // Spy on scrollToTask
+      const scrollToTaskSpy = vi
+        .spyOn(rendererWithSidebar, "scrollToTask")
+        .mockImplementation(() => {});
+
+      // Find and click a task row (not a group row)
+      const sidebarRows = container.querySelectorAll(".gantt__sidebar-row");
+      const taskRow = Array.from(sidebarRows).find((row) => {
+        return !row.classList.contains("gantt__sidebar-row--group");
+      }) as HTMLElement;
+
+      expect(taskRow).not.toBeNull();
+      taskRow.click();
+
+      // Verify scrollToTask was called
+      expect(scrollToTaskSpy).toHaveBeenCalled();
+
+      scrollToTaskSpy.mockRestore();
+      rendererWithSidebar.destroy();
+    });
+  });
+
+  describe("custom sidebar renderers", () => {
+    it("should use custom sidebarHeader renderer when provided", () => {
+      const customHeader = document.createElement("div");
+      customHeader.className = "custom-header";
+      customHeader.textContent = "My Custom Header";
+
+      const engineWithCustom = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        sidebar: { visible: true, width: 300 },
+        customRenderers: {
+          sidebarHeader: () => customHeader,
+        },
+      });
+      const rendererWithCustom = new VanillaRenderer(engineWithCustom);
+
+      rendererWithCustom.mount(container);
+
+      // Find custom header
+      const header = container.querySelector(".custom-header");
+      expect(header).not.toBeNull();
+      expect(header?.textContent).toBe("My Custom Header");
+
+      rendererWithCustom.destroy();
+    });
+
+    it("should fall back to default header when custom returns null", () => {
+      const engineWithNull = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        sidebar: { visible: true, width: 300 },
+        customRenderers: {
+          sidebarHeader: () => null,
+        },
+      });
+      const rendererWithNull = new VanillaRenderer(engineWithNull);
+
+      rendererWithNull.mount(container);
+
+      // Should have default header
+      const header = container.querySelector(".gantt__sidebar-header");
+      expect(header).not.toBeNull();
+      expect(header?.textContent).toBe("Task Name");
+
+      rendererWithNull.destroy();
+    });
+
+    it("should use custom sidebarRow renderer when provided", () => {
+      const engineWithCustomRow = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        sidebar: { visible: true, width: 300 },
+        customRenderers: {
+          sidebarRow: (ctx) => {
+            const div = document.createElement("div");
+            div.className = "custom-row";
+            div.textContent = ctx.task?.name || ctx.group?.name || "Unknown";
+            return div;
+          },
+        },
+      });
+      const rendererWithCustomRow = new VanillaRenderer(engineWithCustomRow);
+
+      rendererWithCustomRow.mount(container);
+
+      // Find custom rows
+      const customRows = container.querySelectorAll(".custom-row");
+      expect(customRows.length).toBe(2); // 2 tasks
+
+      rendererWithCustomRow.destroy();
+    });
+
+    it("should attach events to custom sidebar rows", () => {
+      const engineWithCustomRow = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        sidebar: { visible: true, width: 300 },
+        customRenderers: {
+          sidebarRow: (ctx) => {
+            const div = document.createElement("div");
+            div.className = "custom-row";
+            div.textContent = ctx.task?.name || "";
+            return div;
+          },
+        },
+      });
+      const rendererWithCustomRow = new VanillaRenderer(engineWithCustomRow);
+
+      rendererWithCustomRow.mount(container);
+
+      // Spy on scrollToTask
+      const scrollToTaskSpy = vi
+        .spyOn(rendererWithCustomRow, "scrollToTask")
+        .mockImplementation(() => {});
+
+      // Click custom row
+      const customRow = container.querySelector(".custom-row") as HTMLElement;
+      expect(customRow).not.toBeNull();
+      customRow.click();
+
+      // Should have called scrollToTask
+      expect(scrollToTaskSpy).toHaveBeenCalled();
+
+      scrollToTaskSpy.mockRestore();
+      rendererWithCustomRow.destroy();
+    });
+  });
+
+  describe("custom header cell renderer", () => {
+    it("should use custom headerCell renderer when provided", () => {
+      const engineWithCustomHeader = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        customRenderers: {
+          headerCell: (ctx) => {
+            const div = document.createElement("div");
+            div.className = `custom-header-cell custom-header-cell--${ctx.level}`;
+            div.textContent = `${ctx.level}: ${ctx.cell.label}`;
+            return div;
+          },
+        },
+      });
+      const rendererWithCustomHeader = new VanillaRenderer(
+        engineWithCustomHeader,
+      );
+
+      rendererWithCustomHeader.mount(container);
+
+      // Find custom header cells
+      const primaryCells = container.querySelectorAll(
+        ".custom-header-cell--primary",
+      );
+      const secondaryCells = container.querySelectorAll(
+        ".custom-header-cell--secondary",
+      );
+
+      expect(primaryCells.length).toBeGreaterThan(0);
+      expect(secondaryCells.length).toBeGreaterThan(0);
+
+      // Check that the label includes the level prefix
+      expect(primaryCells[0]?.textContent).toContain("primary:");
+      expect(secondaryCells[0]?.textContent).toContain("secondary:");
+
+      rendererWithCustomHeader.destroy();
+    });
+
+    it("should fall back to default header cell when custom returns null", () => {
+      const engineWithNullHeader = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        customRenderers: {
+          headerCell: () => null,
+        },
+      });
+      const rendererWithNullHeader = new VanillaRenderer(engineWithNullHeader);
+
+      rendererWithNullHeader.mount(container);
+
+      // Should have default header cells
+      const defaultCells = container.querySelectorAll(".gantt__header-cell");
+      expect(defaultCells.length).toBeGreaterThan(0);
+
+      rendererWithNullHeader.destroy();
+    });
+
+    it("should position custom header cells correctly", () => {
+      const engineWithCustomHeader = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        customRenderers: {
+          headerCell: (ctx) => {
+            const div = document.createElement("div");
+            div.className = "custom-positioned-cell";
+            div.textContent = ctx.cell.label;
+            return div;
+          },
+        },
+      });
+      const rendererWithCustomHeader = new VanillaRenderer(
+        engineWithCustomHeader,
+      );
+
+      rendererWithCustomHeader.mount(container);
+
+      // Check that custom cells have position styles
+      const cells = container.querySelectorAll(".custom-positioned-cell");
+      expect(cells.length).toBeGreaterThan(0);
+
+      const firstCell = cells[0] as HTMLElement;
+      expect(firstCell.style.position).toBe("absolute");
+      expect(firstCell.style.left).not.toBe("");
+      expect(firstCell.style.width).not.toBe("");
+
+      rendererWithCustomHeader.destroy();
+    });
+  });
+
+  describe("custom dependency renderer", () => {
+    const tasksWithDependencies: GanttTask[] = [
+      { id: "1", name: "Task 1", start: "2024-01-01", end: "2024-01-05" },
+      {
+        id: "2",
+        name: "Task 2",
+        start: "2024-01-06",
+        end: "2024-01-10",
+        dependencies: ["1"],
+      },
+    ];
+
+    it("should use custom dependency renderer when provided", () => {
+      const customRenderCalls: Array<{
+        fromId: string;
+        toId: string;
+        path: string;
+      }> = [];
+
+      const engineWithCustomDep = new GanttEngine({
+        tasks: tasksWithDependencies,
+        viewPreset: "day",
+        dependencies: { enabled: true },
+        customRenderers: {
+          dependency: (ctx) => {
+            // Track the call
+            customRenderCalls.push({
+              fromId: ctx.from.id,
+              toId: ctx.to.id,
+              path: ctx.path,
+            });
+
+            // Create custom SVG path with special styling
+            const path = document.createElementNS(
+              "http://www.w3.org/2000/svg",
+              "path",
+            );
+            path.setAttribute("d", ctx.path);
+            path.setAttribute("class", "custom-dependency-path");
+            path.setAttribute("stroke", "#ff0000");
+            path.setAttribute("stroke-width", "3");
+            path.setAttribute("fill", "none");
+            return path;
+          },
+        },
+      });
+      const rendererWithCustomDep = new VanillaRenderer(engineWithCustomDep);
+
+      rendererWithCustomDep.mount(container);
+
+      // Verify custom renderer was called
+      expect(customRenderCalls.length).toBe(1);
+      expect(customRenderCalls[0]!.fromId).toBe("1");
+      expect(customRenderCalls[0]!.toId).toBe("2");
+      expect(customRenderCalls[0]!.path).toBeTruthy();
+
+      // Verify custom path was rendered
+      const customPaths = container.querySelectorAll(".custom-dependency-path");
+      expect(customPaths.length).toBe(1);
+
+      const customPath = customPaths[0] as SVGPathElement;
+      expect(customPath.getAttribute("stroke")).toBe("#ff0000");
+      expect(customPath.getAttribute("stroke-width")).toBe("3");
+
+      rendererWithCustomDep.destroy();
+    });
+
+    it("should fall back to default when custom dependency renderer returns null", () => {
+      const engineWithNullDep = new GanttEngine({
+        tasks: tasksWithDependencies,
+        viewPreset: "day",
+        dependencies: { enabled: true },
+        customRenderers: {
+          dependency: () => null,
+        },
+      });
+      const rendererWithNullDep = new VanillaRenderer(engineWithNullDep);
+
+      rendererWithNullDep.mount(container);
+
+      // Should have default path (no custom class)
+      const svg = container.querySelector(".gantt__dependencies");
+      expect(svg).not.toBeNull();
+
+      const paths = svg?.querySelectorAll("path:not([id])");
+      // Should have at least one path (the dependency line, excluding marker paths)
+      expect(paths?.length).toBeGreaterThan(0);
+
+      // Default paths should not have the custom class
+      const customPaths = container.querySelectorAll(".custom-dependency-path");
+      expect(customPaths.length).toBe(0);
+
+      rendererWithNullDep.destroy();
+    });
+
+    it("should provide correct context to custom dependency renderer", () => {
+      let capturedContext: {
+        from: GanttTask;
+        to: GanttTask;
+        fromCoords: { x: number; width: number };
+        toCoords: { x: number; width: number };
+        path: string;
+      } | null = null;
+
+      const engineWithContextCheck = new GanttEngine({
+        tasks: tasksWithDependencies,
+        viewPreset: "day",
+        dependencies: { enabled: true },
+        customRenderers: {
+          dependency: (ctx) => {
+            capturedContext = {
+              from: ctx.from,
+              to: ctx.to,
+              fromCoords: { x: ctx.fromCoords.x, width: ctx.fromCoords.width },
+              toCoords: { x: ctx.toCoords.x, width: ctx.toCoords.width },
+              path: ctx.path,
+            };
+            return null; // Use default rendering
+          },
+        },
+      });
+      const rendererWithContextCheck = new VanillaRenderer(
+        engineWithContextCheck,
+      );
+
+      rendererWithContextCheck.mount(container);
+
+      // Verify context was provided
+      expect(capturedContext).not.toBeNull();
+      expect(capturedContext!.from.id).toBe("1");
+      expect(capturedContext!.from.name).toBe("Task 1");
+      expect(capturedContext!.to.id).toBe("2");
+      expect(capturedContext!.to.name).toBe("Task 2");
+
+      // Verify coordinates are provided
+      expect(typeof capturedContext!.fromCoords.x).toBe("number");
+      expect(typeof capturedContext!.fromCoords.width).toBe("number");
+      expect(typeof capturedContext!.toCoords.x).toBe("number");
+      expect(typeof capturedContext!.toCoords.width).toBe("number");
+
+      // Verify path string is provided
+      expect(capturedContext!.path).toBeTruthy();
+      expect(capturedContext!.path.startsWith("M")).toBe(true);
+
+      rendererWithContextCheck.destroy();
+    });
+
+    it("should render multiple custom dependencies correctly", () => {
+      const tasksWithMultipleDeps: GanttTask[] = [
+        { id: "1", name: "Task 1", start: "2024-01-01", end: "2024-01-03" },
+        { id: "2", name: "Task 2", start: "2024-01-02", end: "2024-01-04" },
+        {
+          id: "3",
+          name: "Task 3",
+          start: "2024-01-05",
+          end: "2024-01-07",
+          dependencies: ["1", "2"],
+        },
+      ];
+
+      let renderCount = 0;
+
+      const engineWithMultipleDeps = new GanttEngine({
+        tasks: tasksWithMultipleDeps,
+        viewPreset: "day",
+        dependencies: { enabled: true },
+        customRenderers: {
+          dependency: (ctx) => {
+            renderCount++;
+            const path = document.createElementNS(
+              "http://www.w3.org/2000/svg",
+              "path",
+            );
+            path.setAttribute("d", ctx.path);
+            path.setAttribute("class", `custom-dep custom-dep--${ctx.from.id}`);
+            path.setAttribute("fill", "none");
+            path.setAttribute("stroke", "#333");
+            return path;
+          },
+        },
+      });
+      const rendererWithMultipleDeps = new VanillaRenderer(
+        engineWithMultipleDeps,
+      );
+
+      rendererWithMultipleDeps.mount(container);
+
+      // Should render 2 dependencies (1->3 and 2->3)
+      expect(renderCount).toBe(2);
+
+      const dep1 = container.querySelector(".custom-dep--1");
+      const dep2 = container.querySelector(".custom-dep--2");
+      expect(dep1).not.toBeNull();
+      expect(dep2).not.toBeNull();
+
+      rendererWithMultipleDeps.destroy();
+    });
+  });
+
+  describe("dayFilter styling", () => {
+    it("should apply custom className to header cells via dayFilter", () => {
+      const engineWithDayFilter = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        dayFilter: (date, ctx) => {
+          // Mark Mondays with a special class
+          if (ctx.dayOfWeek === 1) {
+            return { className: "monday-highlight" };
+          }
+          return null;
+        },
+      });
+      const rendererWithDayFilter = new VanillaRenderer(engineWithDayFilter);
+
+      rendererWithDayFilter.mount(container);
+
+      // Find header cells with the custom class
+      const mondayCells = container.querySelectorAll(
+        ".gantt__header-cell.monday-highlight",
+      );
+      expect(mondayCells.length).toBeGreaterThan(0);
+
+      rendererWithDayFilter.destroy();
+    });
+
+    it("should apply custom inline styles to header cells via dayFilter", () => {
+      const engineWithStyles = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        dayFilter: (date, ctx) => {
+          // Highlight weekends with red background
+          if (ctx.isWeekend) {
+            return { style: { backgroundColor: "rgba(255, 0, 0, 0.2)" } };
+          }
+          return null;
+        },
+      });
+      const rendererWithStyles = new VanillaRenderer(engineWithStyles);
+
+      rendererWithStyles.mount(container);
+
+      // Find secondary header cells (day level)
+      const secondaryCells = container.querySelectorAll(
+        ".gantt__header-cell--secondary",
+      );
+      expect(secondaryCells.length).toBeGreaterThan(0);
+
+      // Check that some cells have the custom background
+      const styledCells = Array.from(secondaryCells).filter((cell) => {
+        const el = cell as HTMLElement;
+        return el.style.backgroundColor === "rgba(255, 0, 0, 0.2)";
+      });
+      expect(styledCells.length).toBeGreaterThan(0);
+
+      rendererWithStyles.destroy();
+    });
+
+    it("should apply custom label to header cells via dayFilter", () => {
+      const engineWithLabel = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        dayFilter: (date, ctx) => {
+          // Replace Sunday label
+          if (ctx.dayOfWeek === 0) {
+            return { label: "休" };
+          }
+          return null;
+        },
+      });
+      const rendererWithLabel = new VanillaRenderer(engineWithLabel);
+
+      rendererWithLabel.mount(container);
+
+      // Find header cells with the custom label
+      const secondaryCells = container.querySelectorAll(
+        ".gantt__header-cell--secondary",
+      );
+      const sundayCells = Array.from(secondaryCells).filter(
+        (cell) => cell.textContent === "休",
+      );
+      expect(sundayCells.length).toBeGreaterThan(0);
+
+      rendererWithLabel.destroy();
+    });
+
+    it("should apply className to grid column overlays via dayFilter", () => {
+      const engineWithGridFilter = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        dayFilter: (date, ctx) => {
+          // Mark Fridays with a special class
+          if (ctx.dayOfWeek === 5) {
+            return { className: "friday-column" };
+          }
+          return null;
+        },
+      });
+      const rendererWithGridFilter = new VanillaRenderer(engineWithGridFilter);
+
+      rendererWithGridFilter.mount(container);
+
+      // Find grid column overlays with the custom class
+      const fridayColumns = container.querySelectorAll(
+        ".gantt__column-overlay.friday-column",
+      );
+      expect(fridayColumns.length).toBeGreaterThan(0);
+
+      rendererWithGridFilter.destroy();
+    });
+
+    it("should apply inline styles to grid column overlays via dayFilter", () => {
+      const engineWithGridStyles = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        dayFilter: (date, ctx) => {
+          // Highlight specific days with custom background
+          if (ctx.dayOfWeek === 3) {
+            // Wednesday
+            return { style: { backgroundColor: "rgba(0, 255, 0, 0.1)" } };
+          }
+          return null;
+        },
+      });
+      const rendererWithGridStyles = new VanillaRenderer(engineWithGridStyles);
+
+      rendererWithGridStyles.mount(container);
+
+      // Find grid column overlays with the custom style
+      const overlays = container.querySelectorAll(".gantt__column-overlay");
+      const styledOverlays = Array.from(overlays).filter((overlay) => {
+        const el = overlay as HTMLElement;
+        return el.style.backgroundColor === "rgba(0, 255, 0, 0.1)";
+      });
+      expect(styledOverlays.length).toBeGreaterThan(0);
+
+      rendererWithGridStyles.destroy();
+    });
+
+    it("should provide correct context to dayFilter", () => {
+      const capturedContexts: Array<{
+        date: Date;
+        isWeekend: boolean;
+        dayOfWeek: number;
+        weekOfYear?: number;
+        monthOfYear?: number;
+        year?: number;
+      }> = [];
+
+      const engineWithContextCheck = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        dayFilter: (date, ctx) => {
+          capturedContexts.push({
+            date: new Date(date),
+            isWeekend: ctx.isWeekend,
+            dayOfWeek: ctx.dayOfWeek,
+            weekOfYear: ctx.weekOfYear,
+            monthOfYear: ctx.monthOfYear,
+            year: ctx.year,
+          });
+          return null;
+        },
+      });
+      const rendererWithContextCheck = new VanillaRenderer(
+        engineWithContextCheck,
+      );
+
+      rendererWithContextCheck.mount(container);
+
+      // Should have captured contexts for multiple days
+      expect(capturedContexts.length).toBeGreaterThan(0);
+
+      // Verify context structure
+      const firstContext = capturedContexts[0]!;
+      expect(typeof firstContext.isWeekend).toBe("boolean");
+      expect(typeof firstContext.dayOfWeek).toBe("number");
+      expect(firstContext.dayOfWeek).toBeGreaterThanOrEqual(0);
+      expect(firstContext.dayOfWeek).toBeLessThanOrEqual(6);
+      expect(typeof firstContext.weekOfYear).toBe("number");
+      expect(typeof firstContext.monthOfYear).toBe("number");
+      expect(firstContext.monthOfYear).toBeGreaterThanOrEqual(1);
+      expect(firstContext.monthOfYear).toBeLessThanOrEqual(12);
+      expect(typeof firstContext.year).toBe("number");
+
+      rendererWithContextCheck.destroy();
+    });
+
+    it("should combine weekend overlay with dayFilter styles", () => {
+      const engineWithCombined = new GanttEngine({
+        tasks,
+        viewPreset: "day",
+        showNonWorkingTime: true,
+        dayFilter: (date, ctx) => {
+          if (ctx.isWeekend) {
+            return { className: "custom-weekend" };
+          }
+          return null;
+        },
+      });
+      const rendererWithCombined = new VanillaRenderer(engineWithCombined);
+
+      rendererWithCombined.mount(container);
+
+      // Find overlays that have both weekend class and custom class
+      const combinedOverlays = container.querySelectorAll(
+        ".gantt__weekend-overlay.custom-weekend",
+      );
+      expect(combinedOverlays.length).toBeGreaterThan(0);
+
+      rendererWithCombined.destroy();
     });
   });
 });

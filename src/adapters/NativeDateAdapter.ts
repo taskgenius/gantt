@@ -3,6 +3,7 @@
  * Zero runtime dependencies - uses built-in JavaScript Date
  */
 import type { DateAdapter, TimeUnit } from "../types";
+import { getIsoWeek, getIsoWeekYear } from "../utils/date";
 
 /**
  * DateAdapter implementation using native JavaScript Date
@@ -194,6 +195,14 @@ export class NativeDateAdapter implements DateAdapter<Date> {
       default:
         return 0;
     }
+  }
+
+  isoWeek(date: Date): number {
+    return getIsoWeek(date);
+  }
+
+  isoWeekYear(date: Date): number {
+    return getIsoWeekYear(date);
   }
 
   // ==========================================================================

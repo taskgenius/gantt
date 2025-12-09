@@ -83,11 +83,7 @@ describe("NativeDateAdapter", () => {
 
     it("should work correctly with format round-trip", () => {
       // This is the most important test - simulates what happens in GanttEngine
-      const dates = [
-        "2024-01-15",
-        "2024-06-30",
-        "2024-12-25",
-      ];
+      const dates = ["2024-01-15", "2024-06-30", "2024-12-25"];
 
       for (const original of dates) {
         // Create from string
@@ -185,6 +181,52 @@ describe("NativeDateAdapter", () => {
       expect(adapter.isWeekend(saturday)).toBe(true);
       expect(adapter.isWeekend(sunday)).toBe(true);
       expect(adapter.isWeekend(monday)).toBe(false);
+    });
+  });
+
+  describe("ISO week calculations", () => {
+    it("should calculate ISO week number correctly for standard dates", () => {
+      // 2024-01-15 is in week 3 of 2024
+      const jan15 = adapter.create("2024-01-15");
+      expect(adapter.isoWeek(jan15)).toBe(3);
+
+      // 2024-06-15 is in week 24 of 2024
+      const jun15 = adapter.create("2024-06-15");
+      expect(adapter.isoWeek(jun15)).toBe(24);
+    });
+
+    it("should handle year boundary - Dec 30, 2024 belongs to 2025-W01", () => {
+      // Dec 30, 2024 (Monday) is the start of 2025-W01
+      const dec30 = adapter.create("2024-12-30");
+      expect(adapter.isoWeek(dec30)).toBe(1);
+      expect(adapter.isoWeekYear(dec30)).toBe(2025);
+    });
+
+    it("should handle year boundary - Jan 1, 2025 is in 2025-W01", () => {
+      const jan1 = adapter.create("2025-01-01");
+      expect(adapter.isoWeek(jan1)).toBe(1);
+      expect(adapter.isoWeekYear(jan1)).toBe(2025);
+    });
+
+    it("should handle Dec 28, 2024 as last week of 2024", () => {
+      // Dec 28, 2024 (Saturday) is still in 2024-W52
+      const dec28 = adapter.create("2024-12-28");
+      expect(adapter.isoWeek(dec28)).toBe(52);
+      expect(adapter.isoWeekYear(dec28)).toBe(2024);
+    });
+
+    it("should handle years with 53 weeks", () => {
+      // 2020 had 53 weeks - Dec 31, 2020 (Thursday) is in 2020-W53
+      const dec31_2020 = adapter.create("2020-12-31");
+      expect(adapter.isoWeek(dec31_2020)).toBe(53);
+      expect(adapter.isoWeekYear(dec31_2020)).toBe(2020);
+    });
+
+    it("should handle early January belonging to previous year", () => {
+      // Jan 1, 2021 (Friday) belongs to 2020-W53
+      const jan1_2021 = adapter.create("2021-01-01");
+      expect(adapter.isoWeek(jan1_2021)).toBe(53);
+      expect(adapter.isoWeekYear(jan1_2021)).toBe(2020);
     });
   });
 });

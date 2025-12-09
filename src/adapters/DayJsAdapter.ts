@@ -2,7 +2,11 @@
  * Day.js implementation of DateAdapter
  */
 import dayjs, { Dayjs } from "dayjs";
+import isoWeekPlugin from "dayjs/plugin/isoWeek";
 import type { DateAdapter, TimeUnit } from "../types";
+
+// Register isoWeek plugin for ISO 8601 week calculations
+dayjs.extend(isoWeekPlugin);
 
 /**
  * DateAdapter implementation using Day.js
@@ -83,6 +87,14 @@ export class DayJsAdapter implements DateAdapter<Dayjs> {
 
   diff(date1: Dayjs, date2: Dayjs, unit: TimeUnit): number {
     return date1.diff(date2, unit);
+  }
+
+  isoWeek(date: Dayjs): number {
+    return date.isoWeek();
+  }
+
+  isoWeekYear(date: Dayjs): number {
+    return date.isoWeekYear();
   }
 
   // ==========================================================================

@@ -64,6 +64,8 @@ export const DEFAULT_SIDEBAR: Required<SidebarConfig> = {
     { id: "name", header: "任务名称", field: "name" },
     { id: "status", header: "状态", field: "status", width: 80 },
   ],
+  showAddButton: true,
+  addButtonLabel: "+ Add Task",
 };
 
 /**

@@ -6,10 +6,15 @@
  */
 import {
   Gantt,
-  generateGroupedSampleData,
   type GanttTask,
   type TaskGroup,
   type ViewPreset,
+  type CustomRenderers,
+  type TimeFilter,
+  type TimeFilterResult,
+  type SidebarRowRenderContext,
+  type CustomDependencyRenderContext,
+  type TaskRenderContext,
 } from "../../../src";
 import "../../../src/styles/index.css";
 import "./index.css";
@@ -27,6 +32,16 @@ interface DemoState {
   draggable: boolean;
   snapToGrid: boolean;
   cascade: boolean;
+  // Custom Renderers
+  customSidebar: boolean;
+  customHeader: boolean;
+  customDependencies: boolean;
+  customTaskRender: boolean;
+  clickToScroll: boolean;
+  // Time Filter
+  hideWeekends: boolean;
+  highlightHolidays: boolean;
+  customDayStyle: boolean;
 }
 
 const state: DemoState = {
@@ -38,7 +53,428 @@ const state: DemoState = {
   draggable: true,
   snapToGrid: true,
   cascade: true,
+  // Custom Renderers - off by default
+  customSidebar: false,
+  customHeader: false,
+  customDependencies: false,
+  customTaskRender: false,
+  clickToScroll: true,
+  // Time Filter - off by default
+  hideWeekends: false,
+  highlightHolidays: false,
+  customDayStyle: false,
 };
+
+// =============================================================================
+// Holiday Data (for demo purposes)
+// =============================================================================
+
+/**
+ * Sample holidays - these would typically come from an API or configuration
+ */
+function getHolidays(): Date[] {
+  const today = new Date();
+  const year = today.getFullYear();
+  return [
+    new Date(year, 0, 1), // New Year's Day
+    new Date(year, 6, 4), // Independence Day (US)
+    new Date(year, 11, 25), // Christmas
+    new Date(year, 11, 31), // New Year's Eve
+  ];
+}
+
+function isHoliday(date: Date): boolean {
+  const holidays = getHolidays();
+  return holidays.some(
+    (h) =>
+      h.getFullYear() === date.getFullYear() &&
+      h.getMonth() === date.getMonth() &&
+      h.getDate() === date.getDate(),
+  );
+}
+
+// =============================================================================
+// Custom Renderers
+// =============================================================================
+
+/**
+ * Create custom sidebar row renderer
+ * Demonstrates custom styling with progress bar and status indicator
+ */
+function createCustomSidebarRenderer(): CustomRenderers["sidebarRow"] {
+  return (ctx: SidebarRowRenderContext): HTMLElement | null => {
+    const { row, task, group, depth, isExpanded } = ctx;
+
+    const container = document.createElement("div");
+    container.className = "custom-sidebar-row";
+    container.style.cssText = `
+      display: flex;
+      align-items: center;
+      padding: 8px 12px;
+      padding-left: ${12 + depth * 16}px;
+      border-bottom: 2px solid #000;
+      background: ${row.type === "group" ? "#ffcc00" : "#fff"};
+      cursor: pointer;
+      transition: background 0.1s;
+    `;
+
+    if (row.type === "group" && group) {
+      // Group row
+      const arrow = document.createElement("span");
+      arrow.textContent = isExpanded ? "▼" : "▶";
+      arrow.style.cssText = `
+        margin-right: 8px;
+        font-size: 10px;
+        font-weight: 900;
+      `;
+      container.appendChild(arrow);
+
+      const label = document.createElement("span");
+      label.textContent = group.name.toUpperCase();
+      label.style.cssText = `
+        font-weight: 900;
+        font-size: 11px;
+        letter-spacing: 1px;
+      `;
+      container.appendChild(label);
+    } else if (task) {
+      // Task row
+      // Status indicator
+      const statusDot = document.createElement("span");
+      const statusColors: Record<string, string> = {
+        pending: "#999",
+        "in-progress": "#2b4fff",
+        completed: "#00a82d",
+        delayed: "#ff3b30",
+      };
+      statusDot.style.cssText = `
+        width: 10px;
+        height: 10px;
+        border-radius: 0;
+        background: ${statusColors[task.status || "pending"] || "#999"};
+        border: 2px solid #000;
+        margin-right: 10px;
+        flex-shrink: 0;
+      `;
+      container.appendChild(statusDot);
+
+      // Task name
+      const nameWrapper = document.createElement("div");
+      nameWrapper.style.cssText = `
+        flex: 1;
+        overflow: hidden;
+      `;
+
+      const name = document.createElement("div");
+      name.textContent = task.name;
+      name.style.cssText = `
+        font-weight: 700;
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      `;
+      nameWrapper.appendChild(name);
+
+      // Progress bar (mini)
+      if (task.progress !== undefined && task.progress > 0) {
+        const progressBar = document.createElement("div");
+        progressBar.style.cssText = `
+          height: 4px;
+          background: #e0e0e0;
+          margin-top: 4px;
+          border: 1px solid #000;
+        `;
+        const progressFill = document.createElement("div");
+        progressFill.style.cssText = `
+          height: 100%;
+          width: ${task.progress}%;
+          background: ${task.status === "completed" ? "#000" : "#2b4fff"};
+        `;
+        progressBar.appendChild(progressFill);
+        nameWrapper.appendChild(progressBar);
+      }
+
+      container.appendChild(nameWrapper);
+
+      // Progress percentage
+      const percent = document.createElement("span");
+      percent.textContent = `${task.progress || 0}%`;
+      percent.style.cssText = `
+        font-size: 10px;
+        font-weight: 700;
+        margin-left: 8px;
+        color: #666;
+      `;
+      container.appendChild(percent);
+    }
+
+    return container;
+  };
+}
+
+/**
+ * Create custom sidebar header renderer
+ * Demonstrates custom header with icon and styled text
+ */
+function createCustomHeaderRenderer(): CustomRenderers["sidebarHeader"] {
+  return (): HTMLElement | null => {
+    const header = document.createElement("div");
+    header.style.cssText = `
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      background: #000;
+      color: #fff;
+      font-weight: 900;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      border-bottom: 3px solid #ffcc00;
+    `;
+
+    // Icon
+    const icon = document.createElement("span");
+    icon.textContent = "◆";
+    icon.style.cssText = `
+      margin-right: 8px;
+      color: #ffcc00;
+    `;
+    header.appendChild(icon);
+
+    // Text
+    const text = document.createElement("span");
+    text.textContent = "Project Tasks";
+    header.appendChild(text);
+
+    return header;
+  };
+}
+
+/**
+ * Create custom dependency line renderer
+ * Demonstrates custom SVG path with animated dashes
+ */
+function createCustomDependencyRenderer(): CustomRenderers["dependency"] {
+  return (ctx: CustomDependencyRenderContext): SVGElement | null => {
+    const { fromCoords, toCoords, from, to } = ctx;
+
+    // Create SVG group
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+
+    // Calculate control points for a curved path
+    const startX = fromCoords.x + fromCoords.width;
+    const startY = fromCoords.y + fromCoords.height / 2;
+    const endX = toCoords.x;
+    const endY = toCoords.y + toCoords.height / 2;
+
+    const midX = (startX + endX) / 2;
+
+    // Create bezier curve path
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const d = `M ${startX} ${startY} C ${midX} ${startY}, ${midX} ${endY}, ${endX} ${endY}`;
+    path.setAttribute("d", d);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "#ff3b30");
+    path.setAttribute("stroke-width", "3");
+    path.setAttribute("stroke-dasharray", "8,4");
+    path.style.animation = "dash 1s linear infinite";
+    g.appendChild(path);
+
+    // Arrow head
+    const arrowSize = 8;
+    const arrow = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "polygon",
+    );
+    const arrowPoints = [
+      `${endX},${endY}`,
+      `${endX - arrowSize},${endY - arrowSize / 2}`,
+      `${endX - arrowSize},${endY + arrowSize / 2}`,
+    ].join(" ");
+    arrow.setAttribute("points", arrowPoints);
+    arrow.setAttribute("fill", "#ff3b30");
+    g.appendChild(arrow);
+
+    // Start circle
+    const startCircle = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "circle",
+    );
+    startCircle.setAttribute("cx", String(startX));
+    startCircle.setAttribute("cy", String(startY));
+    startCircle.setAttribute("r", "4");
+    startCircle.setAttribute("fill", "#fff");
+    startCircle.setAttribute("stroke", "#ff3b30");
+    startCircle.setAttribute("stroke-width", "2");
+    g.appendChild(startCircle);
+
+    return g;
+  };
+}
+
+/**
+ * Create custom task bar renderer
+ * Demonstrates onRenderTask hook with Swiss Brutalist styling
+ * - Adds emoji icons based on task color/status
+ * - Shows time info in detailed views (hour/day)
+ * - Applies brutalist style overrides
+ */
+function createCustomTaskRenderer(): (ctx: TaskRenderContext) => void {
+  return (ctx: TaskRenderContext): void => {
+    const { el, task, viewType, isSelected, isDragging, coords } = ctx;
+
+    // 1. Call default render first (progress bar, label, handles, anchors)
+    ctx.defaultRender();
+
+    // =================================================================
+    // 2. Swiss Brutalist Style Overrides
+    // =================================================================
+    el.style.borderRadius = "0px";
+    el.style.border = "2px solid #000";
+    el.style.boxShadow = isDragging
+      ? "6px 6px 0px rgba(0,0,0,0.2)"
+      : "3px 3px 0px #000";
+    el.style.fontFamily = "'Courier New', monospace";
+    el.style.fontWeight = "bold";
+    el.style.fontSize = "12px";
+
+    // Selected state: Swiss Yellow highlight
+    if (isSelected) {
+      el.style.backgroundColor = "#FFD700";
+      el.style.outline = "2px solid #000";
+      el.style.outlineOffset = "2px";
+      el.style.zIndex = "10";
+    }
+
+    // Flex layout for icon positioning
+    el.style.display = "flex";
+    el.style.alignItems = "center";
+    el.style.padding = "0 6px";
+
+    // =================================================================
+    // 3. Add Emoji Icon Based on Task Color
+    // =================================================================
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "task-custom-icon";
+    iconSpan.style.cssText =
+      "margin-right: 6px; font-size: 14px; line-height: 1; flex-shrink: 0;";
+
+    const color = (task.color || "").toLowerCase();
+
+    if (
+      color.includes("ff48") ||
+      color.includes("ec48") ||
+      color.includes("red")
+    ) {
+      iconSpan.textContent = "🔥"; // Urgent (orange/red)
+    } else if (
+      color.includes("00a8") ||
+      color.includes("green") ||
+      color.includes("10b9")
+    ) {
+      iconSpan.textContent = "✓"; // Done (green)
+    } else if (color.includes("8b5c") || color.includes("purple")) {
+      iconSpan.textContent = "⭐"; // Starred (purple)
+    } else if (color.includes("ffcc") || color.includes("yellow")) {
+      iconSpan.textContent = "⚠"; // Warning (yellow)
+    } else {
+      iconSpan.textContent = "▪"; // Default
+    }
+
+    // Insert icon at beginning
+    if (el.firstChild) {
+      el.insertBefore(iconSpan, el.firstChild);
+    } else {
+      el.appendChild(iconSpan);
+    }
+
+    // =================================================================
+    // 4. View-Responsive Content
+    // =================================================================
+
+    // Show time badge in detailed views (hour/day)
+    if (viewType === "hour" || viewType === "day") {
+      const timeStr = task.start.includes(" ")
+        ? task.start.split(" ")[1]?.substring(0, 5)
+        : "";
+
+      if (timeStr) {
+        const timeBadge = document.createElement("div");
+        timeBadge.className = "task-time-badge";
+        timeBadge.textContent = timeStr;
+        timeBadge.style.cssText = `
+          font-size: 10px;
+          background: #000;
+          color: #fff;
+          padding: 1px 4px;
+          margin-left: auto;
+          border: 1px solid #000;
+        `;
+        el.appendChild(timeBadge);
+      }
+    }
+
+    // Simplify display in macro views (year/quarter)
+    if (viewType === "year" || viewType === "quarter") {
+      if (coords.width < 40) {
+        const label = el.querySelector(".gantt__task-label") as HTMLElement;
+        if (label) label.style.display = "none";
+        iconSpan.style.marginRight = "0";
+      }
+    }
+  };
+}
+
+// =============================================================================
+// Day Filter
+// =============================================================================
+
+/**
+ * Create day filter based on current state
+ */
+function createDayFilter(): TimeFilter | undefined {
+  if (
+    !state.hideWeekends &&
+    !state.highlightHolidays &&
+    !state.customDayStyle
+  ) {
+    return undefined;
+  }
+
+  return (date: Date, context): TimeFilterResult | null => {
+    // Hide weekends
+    if (state.hideWeekends && context.isWeekend) {
+      return { hidden: true };
+    }
+
+    // Highlight holidays
+    if (state.highlightHolidays && isHoliday(date)) {
+      return {
+        className: "gantt-holiday",
+        style: {
+          background:
+            "repeating-linear-gradient(45deg, #ff3b30, #ff3b30 10px, #fff 10px, #fff 20px)",
+        },
+        label: "HOLIDAY",
+      };
+    }
+
+    // Custom day styling - Fridays are special
+    if (state.customDayStyle && date.getDay() === 5) {
+      return {
+        className: "gantt-friday",
+        style: {
+          background: "rgba(255, 204, 0, 0.3)",
+        },
+        label: "TGIF",
+      };
+    }
+
+    return null;
+  };
+}
 
 // =============================================================================
 // Demo Data - Software Development Project
@@ -282,6 +718,26 @@ function createGanttInstance(): void {
   // Clear container
   container.innerHTML = "";
 
+  // Build custom renderers based on state
+  const customRenderers: CustomRenderers = {};
+  if (state.customSidebar) {
+    customRenderers.sidebarRow = createCustomSidebarRenderer();
+  }
+  if (state.customHeader) {
+    customRenderers.sidebarHeader = createCustomHeaderRenderer();
+  }
+  if (state.customDependencies) {
+    customRenderers.dependency = createCustomDependencyRenderer();
+  }
+
+  // Build day filter
+  const dayFilter = createDayFilter();
+
+  // Build onRenderTask hook
+  const onRenderTask = state.customTaskRender
+    ? createCustomTaskRenderer()
+    : undefined;
+
   gantt = new Gantt("#app", {
     tasks: demoData.tasks,
     groups: demoData.groups,
@@ -306,10 +762,21 @@ function createGanttInstance(): void {
     showTodayLine: state.showTodayLine,
     showNonWorkingTime: state.showNonWorkingTime,
     selectable: true,
+    customRenderers:
+      Object.keys(customRenderers).length > 0 ? customRenderers : undefined,
+    dayFilter,
+    onRenderTask,
 
     // Event Callbacks
     onTaskClick: (task) => {
       log(`[Click] ${task.name}`);
+
+      // Scroll to task if enabled
+      if (state.clickToScroll) {
+        gantt.scrollToTask(task.id);
+        log(`[Scroll] Scrolled to task: ${task.name}`);
+      }
+
       updateDisplays();
     },
     onTaskDoubleClick: (task) => {
@@ -423,6 +890,40 @@ function updateViewButtons(): void {
       state.cascade = checked;
       createGanttInstance();
       break;
+    // Custom Renderers
+    case "customSidebar":
+      state.customSidebar = checked;
+      createGanttInstance();
+      break;
+    case "customHeader":
+      state.customHeader = checked;
+      createGanttInstance();
+      break;
+    case "customDependencies":
+      state.customDependencies = checked;
+      createGanttInstance();
+      break;
+    case "customTaskRender":
+      state.customTaskRender = checked;
+      createGanttInstance();
+      break;
+    case "clickToScroll":
+      state.clickToScroll = checked;
+      // No need to recreate instance, just update state
+      break;
+    // Time Filter
+    case "hideWeekends":
+      state.hideWeekends = checked;
+      createGanttInstance();
+      break;
+    case "highlightHolidays":
+      state.highlightHolidays = checked;
+      createGanttInstance();
+      break;
+    case "customDayStyle":
+      state.customDayStyle = checked;
+      createGanttInstance();
+      break;
   }
 
   log(`[Config] ${option}: ${checked ? "ON" : "OFF"}`);
@@ -438,6 +939,16 @@ function getCheckboxId(option: string): string {
     draggable: "drag",
     snapToGrid: "snap",
     cascade: "cascade",
+    // Custom Renderers
+    customSidebar: "custom-sidebar",
+    customHeader: "custom-header",
+    customDependencies: "custom-deps",
+    customTaskRender: "custom-task",
+    clickToScroll: "click-scroll",
+    // Time Filter
+    hideWeekends: "hide-weekends",
+    highlightHolidays: "highlight-holidays",
+    customDayStyle: "custom-day-style",
   };
   return map[option] || option;
 }
@@ -607,6 +1118,18 @@ function updateDisplays(): void {
         snapToGrid: state.snapToGrid,
         cascade: state.cascade,
       },
+      customRenderers: {
+        sidebar: state.customSidebar,
+        header: state.customHeader,
+        dependencies: state.customDependencies,
+        taskBar: state.customTaskRender,
+        clickToScroll: state.clickToScroll,
+      },
+      timeFilter: {
+        hideWeekends: state.hideWeekends,
+        highlightHolidays: state.highlightHolidays,
+        customDayStyle: state.customDayStyle,
+      },
       taskCount: gantt?.getTasks().length ?? 0,
       groupCount: gantt?.getGroups().length ?? 0,
     };
@@ -656,4 +1179,5 @@ document.addEventListener("DOMContentLoaded", () => {
   log(
     `Loaded ${demoData.tasks.length} tasks in ${demoData.groups.length} groups`,
   );
+  log("New features: Custom Renderers, Time Filter, Click to Scroll");
 });
