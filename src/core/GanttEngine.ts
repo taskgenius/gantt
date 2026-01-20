@@ -219,8 +219,25 @@ export class GanttEngine<T = Date> {
       this.dependencyGraph.buildFromTasks(this.taskStore.getTasks());
     }
 
-    // Rebuild row manager if group changed
+    // Check if we need to rebuild rows
+    let needsRebuild = false;
+
+    // Dynamic grouping: check if updated field affects grouping
+    const grouping = this.config.grouping;
+    if (grouping && typeof grouping.field === "string") {
+      // Get the root property of the grouping field path
+      const fieldRoot = grouping.field.split(".")[0] as keyof GanttTask;
+      if (fieldRoot in updates) {
+        needsRebuild = true;
+      }
+    }
+
+    // Static grouping: check if group property changed
     if (updates.group !== undefined) {
+      needsRebuild = true;
+    }
+
+    if (needsRebuild) {
       this.rowManager.rebuild();
     }
 
@@ -875,6 +892,7 @@ export class GanttEngine<T = Date> {
     return {
       tasks: config.tasks || [],
       groups: config.groups || [],
+      grouping: config.grouping,
       viewPreset,
       dateRange: timeRange,
       draggable,

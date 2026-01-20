@@ -59,6 +59,8 @@ export type {
   SidebarConfig,
   SidebarColumn,
   FilterConfig,
+  GroupConfig,
+  UngroupedConfig,
 
   // Event types
   GanttEventType,
