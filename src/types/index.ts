@@ -121,6 +121,159 @@ export interface TaskGroup {
 }
 
 // =============================================================================
+// Dynamic Grouping Types
+// =============================================================================
+
+/**
+ * Configuration for ungrouped tasks (tasks that don't match any group)
+ *
+ * Similar to Notion's "No Date" area for tasks without scheduled dates.
+ */
+export interface UngroupedConfig {
+  /**
+   * Whether to show ungrouped tasks
+   * @default true
+   */
+  show?: boolean;
+
+  /**
+   * ID for the ungrouped group container
+   * @default "ungrouped"
+   */
+  id?: string;
+
+  /**
+   * Display label for the ungrouped section header
+   * @default "Unscheduled"
+   */
+  label?: string;
+
+  /**
+   * Position of ungrouped tasks relative to other groups
+   * @default "end"
+   */
+  position?: "start" | "end";
+
+  /**
+   * Whether the ungrouped section starts collapsed
+   * @default false
+   */
+  collapsed?: boolean;
+
+  /**
+   * CSS color for the ungrouped group header
+   * @default "#94a3b8" (slate gray)
+   */
+  color?: string;
+}
+
+/**
+ * Configuration for dynamic task grouping
+ *
+ * Allows grouping tasks by any field (including metadata) without requiring
+ * predefined TaskGroup objects. Groups are automatically generated based on
+ * actual task data.
+ *
+ * @example
+ * ```typescript
+ * // Group by status
+ * const config: GroupConfig = {
+ *   field: 'status',
+ *   getGroupProps: (id) => ({
+ *     name: id.charAt(0).toUpperCase() + id.slice(1),
+ *     color: statusColors[id]
+ *   })
+ * };
+ *
+ * // Group by custom metadata field
+ * const config: GroupConfig = {
+ *   field: 'metadata.assignee',
+ *   ungrouped: { label: 'Unassigned', position: 'end' }
+ * };
+ *
+ * // Group by custom function
+ * const config: GroupConfig = {
+ *   field: (task) => task.start.substring(0, 7), // Group by month
+ *   sort: (a, b) => a.id.localeCompare(b.id)
+ * };
+ * ```
+ */
+export interface GroupConfig {
+  /**
+   * Field to group by.
+   *
+   * - String path: Direct field ("status") or nested path ("metadata.priority")
+   * - Function: Custom logic returning group ID or null/undefined for ungrouped
+   *
+   * @example
+   * ```typescript
+   * field: 'status'                    // Direct field
+   * field: 'metadata.priority'          // Nested path
+   * field: (task) => task.start.slice(0, 7)  // Custom: group by month
+   * ```
+   */
+  field: string | ((task: GanttTask) => string | undefined | null);
+
+  /**
+   * Custom sort function for ordering groups.
+   *
+   * If not provided, groups are sorted by:
+   * 1. `order` property (ascending)
+   * 2. `name` (alphabetical)
+   *
+   * @example
+   * ```typescript
+   * sort: (a, b) => priorityOrder[a.id] - priorityOrder[b.id]
+   * ```
+   */
+  sort?: (a: TaskGroup, b: TaskGroup) => number;
+
+  /**
+   * Function to derive group properties from group ID and its tasks.
+   *
+   * Called for each dynamically generated group. Use to set display name,
+   * color, or other TaskGroup properties based on the group ID.
+   *
+   * @param groupId - The determined group ID (from field value)
+   * @param tasks - Array of tasks belonging to this group
+   * @returns Partial TaskGroup properties to apply
+   *
+   * @example
+   * ```typescript
+   * getGroupProps: (groupId, tasks) => ({
+   *   name: `${groupId} (${tasks.length} tasks)`,
+   *   color: priorityColors[groupId]
+   * })
+   * ```
+   */
+  getGroupProps?: (groupId: string, tasks: GanttTask[]) => Partial<TaskGroup>;
+
+  /**
+   * Configuration for tasks that don't belong to any group.
+   *
+   * These are tasks where the grouping field is null, undefined, or empty string.
+   * Similar to Notion's "No Date" section.
+   */
+  ungrouped?: UngroupedConfig;
+
+  /**
+   * Whether to merge dynamically generated groups with store groups.
+   *
+   * When true:
+   * - If a store group exists with matching ID, its properties (name, color, order)
+   *   are used as base values
+   * - `getGroupProps` results override store values
+   *
+   * When false:
+   * - Only dynamically generated properties are used
+   * - Store groups are ignored
+   *
+   * @default true
+   */
+  mergeStoreGroups?: boolean;
+}
+
+// =============================================================================
 // Layout Types
 // =============================================================================
 
@@ -769,6 +922,13 @@ export interface GanttConfig {
   tasks?: GanttTask[];
   /** Task groups */
   groups?: TaskGroup[];
+  /**
+   * Dynamic grouping configuration
+   *
+   * When set, tasks are grouped dynamically based on the specified field
+   * rather than using the static `group` property on each task.
+   */
+  grouping?: GroupConfig;
 
   // View
   /** View preset (or custom preset configuration) */
@@ -845,6 +1005,8 @@ export interface GanttConfig {
 export interface ResolvedGanttConfig {
   tasks: GanttTask[];
   groups: TaskGroup[];
+  /** Dynamic grouping configuration (if set) */
+  grouping?: GroupConfig;
   viewPreset: ViewPreset;
   dateRange: TimeRange;
   draggable: Required<DraggableConfig>;
