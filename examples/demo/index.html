@@ -561,6 +561,55 @@
                         </div>
                     </section>
 
+                    <!-- Dynamic Grouping -->
+                    <section class="config-section">
+                        <h2>Dynamic Grouping</h2>
+                        <!-- Grouping Field Selector -->
+                        <div class="config-row">
+                            <label>Group By</label>
+                            <select
+                                id="select-grouping"
+                                class="select-brutal"
+                                onchange="updateGrouping()"
+                            >
+                                <option value="none">None (Static)</option>
+                                <option value="status">Status</option>
+                                <option value="group">Group</option>
+                                <option value="metadata.priority">
+                                    Priority
+                                </option>
+                                <option value="metadata.assignee">
+                                    Assignee
+                                </option>
+                            </select>
+                        </div>
+
+                        <!-- Show Ungrouped Toggle -->
+                        <div class="config-row">
+                            <label>Show Ungrouped</label>
+                            <input
+                                type="checkbox"
+                                id="check-show-ungrouped"
+                                class="checkbox-brutal"
+                                checked
+                                onchange="updateGrouping()"
+                            />
+                        </div>
+
+                        <!-- Ungrouped Position Selector -->
+                        <div class="config-row">
+                            <label>Ungrouped Pos</label>
+                            <select
+                                id="select-ungrouped-pos"
+                                class="select-brutal"
+                                onchange="updateGrouping()"
+                            >
+                                <option value="end">End</option>
+                                <option value="start">Start</option>
+                            </select>
+                        </div>
+                    </section>
+
                     <!-- Groups -->
                     <section class="config-section">
                         <h2>Groups</h2>

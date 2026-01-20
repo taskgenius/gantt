@@ -15,6 +15,7 @@ import {
   type SidebarRowRenderContext,
   type CustomDependencyRenderContext,
   type TaskRenderContext,
+  type GroupConfig,
 } from "../../../src";
 import "../../../src/styles/index.css";
 import "./index.css";
@@ -42,6 +43,10 @@ interface DemoState {
   hideWeekends: boolean;
   highlightHolidays: boolean;
   customDayStyle: boolean;
+  // Dynamic Grouping
+  groupingField: string;
+  showUngrouped: boolean;
+  ungroupedPosition: "start" | "end";
 }
 
 const state: DemoState = {
@@ -63,6 +68,10 @@ const state: DemoState = {
   hideWeekends: false,
   highlightHolidays: false,
   customDayStyle: false,
+  // Dynamic Grouping - off by default (uses static grouping)
+  groupingField: "none",
+  showUngrouped: true,
+  ungroupedPosition: "end",
 };
 
 // =============================================================================
@@ -428,12 +437,112 @@ function createCustomTaskRenderer(): (ctx: TaskRenderContext) => void {
 }
 
 // =============================================================================
-// Day Filter
+// Dynamic Grouping Configuration
 // =============================================================================
 
 /**
- * Create day filter based on current state
+ * Status display names and colors for dynamic grouping
  */
+const statusConfig: Record<string, { name: string; color: string }> = {
+  pending: { name: "Pending", color: "#94a3b8" },
+  "in-progress": { name: "In Progress", color: "#3b82f6" },
+  completed: { name: "Completed", color: "#10b981" },
+  delayed: { name: "Delayed", color: "#f43f5e" },
+};
+
+/**
+ * Priority display names and colors for dynamic grouping
+ */
+const priorityConfig: Record<string, { name: string; color: string }> = {
+  high: { name: "High Priority", color: "#f43f5e" },
+  medium: { name: "Medium Priority", color: "#f59e0b" },
+  low: { name: "Low Priority", color: "#10b981" },
+};
+
+/**
+ * Create GroupConfig based on current state
+ */
+function createGroupingConfig(): GroupConfig | undefined {
+  if (state.groupingField === "none") {
+    return undefined;
+  }
+
+  const baseConfig: GroupConfig = {
+    field: state.groupingField,
+    ungrouped: {
+      show: state.showUngrouped,
+      position: state.ungroupedPosition,
+      label: "Unassigned",
+      color: "#64748b",
+    },
+  };
+
+  // Add field-specific configuration
+  switch (state.groupingField) {
+    case "status":
+      return {
+        ...baseConfig,
+        getGroupProps: (groupId) => ({
+          name: statusConfig[groupId]?.name ?? groupId,
+          color: statusConfig[groupId]?.color,
+        }),
+        sort: (a, b) => {
+          const order = ["in-progress", "pending", "delayed", "completed"];
+          return order.indexOf(a.id) - order.indexOf(b.id);
+        },
+      };
+
+    case "metadata.priority":
+      return {
+        ...baseConfig,
+        ungrouped: {
+          ...baseConfig.ungrouped,
+          label: "No Priority",
+        },
+        getGroupProps: (groupId) => ({
+          name: priorityConfig[groupId]?.name ?? groupId,
+          color: priorityConfig[groupId]?.color,
+        }),
+        sort: (a, b) => {
+          const order = ["high", "medium", "low"];
+          return order.indexOf(a.id) - order.indexOf(b.id);
+        },
+      };
+
+    case "metadata.assignee":
+      return {
+        ...baseConfig,
+        ungrouped: {
+          ...baseConfig.ungrouped,
+          label: "Unassigned",
+        },
+        getGroupProps: (groupId, tasks) => ({
+          name: groupId,
+          // Use task count as visual indicator
+          color: tasks.length > 3 ? "#f43f5e" : "#3b82f6",
+        }),
+      };
+
+    case "group":
+      // When grouping by 'group', merge with store groups for names/colors
+      return {
+        ...baseConfig,
+        mergeStoreGroups: true,
+        ungrouped: {
+          ...baseConfig.ungrouped,
+          label: "No Group",
+        },
+      };
+
+    default:
+      return baseConfig;
+  }
+}
+
+// =============================================================================
+// Day Filter
+// =============================================================================
+
 function createDayFilter(): TimeFilter | undefined {
   if (
     !state.hideWeekends &&
@@ -484,6 +593,9 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
+  // Team members for assignee grouping demo
+  const assignees = ["Alice", "Bob", "Charlie", "Diana", "Eve"];
+
   const groups: TaskGroup[] = [
     { id: "planning", name: "Planning Phase", order: 0, color: "#2b4fff" },
     { id: "design", name: "Design Phase", order: 1, color: "#8b5cf6" },
@@ -508,6 +620,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       status: "completed",
       progress: 100,
       color: "#2b4fff",
+      metadata: { priority: "high", assignee: assignees[0] },
     },
     {
       id: "task-2",
@@ -519,6 +632,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 100,
       dependencies: ["task-1"],
       color: "#2b4fff",
+      metadata: { priority: "high", assignee: assignees[1] },
     },
     {
       id: "task-3",
@@ -530,6 +644,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 100,
       dependencies: ["task-2"],
       color: "#2b4fff",
+      metadata: { priority: "high", assignee: assignees[0] },
     },
 
     // Design Phase
@@ -543,6 +658,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 100,
       dependencies: ["task-3"],
       color: "#8b5cf6",
+      metadata: { priority: "high", assignee: assignees[2] },
     },
     {
       id: "task-5",
@@ -554,6 +670,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 80,
       dependencies: ["task-3"],
       color: "#8b5cf6",
+      metadata: { priority: "medium", assignee: assignees[3] },
     },
     {
       id: "task-6",
@@ -565,6 +682,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 60,
       dependencies: ["task-5"],
       color: "#8b5cf6",
+      metadata: { priority: "high", assignee: assignees[3] },
     },
 
     // Development Phase
@@ -578,6 +696,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-6"],
       color: "#00a82d",
+      metadata: { priority: "high", assignee: assignees[3] },
     },
     {
       id: "task-8",
@@ -589,6 +708,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-4"],
       color: "#00a82d",
+      metadata: { priority: "medium", assignee: assignees[2] },
     },
     {
       id: "task-9",
@@ -600,6 +720,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-7"],
       color: "#00a82d",
+      metadata: { priority: "high", assignee: assignees[4] },
     },
     {
       id: "task-10",
@@ -611,6 +732,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-8"],
       color: "#00a82d",
+      metadata: { priority: "medium", assignee: assignees[2] },
     },
     {
       id: "task-11",
@@ -622,6 +744,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-9", "task-10"],
       color: "#00a82d",
+      metadata: { priority: "medium", assignee: assignees[4] },
     },
 
     // Testing Phase
@@ -635,6 +758,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-9"],
       color: "#ff4800",
+      metadata: { priority: "medium", assignee: assignees[1] },
     },
     {
       id: "task-13",
@@ -646,6 +770,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-11", "task-12"],
       color: "#ff4800",
+      metadata: { priority: "high", assignee: assignees[1] },
     },
     {
       id: "task-14",
@@ -657,6 +782,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-13"],
       color: "#ff4800",
+      metadata: { priority: "low", assignee: assignees[0] },
     },
 
     // Deployment Phase
@@ -670,6 +796,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-14"],
       color: "#ffcc00",
+      metadata: { priority: "high", assignee: assignees[4] },
     },
     {
       id: "task-16",
@@ -682,6 +809,7 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       dependencies: ["task-15"],
       color: "#ffcc00",
       milestone: true,
+      metadata: { priority: "high", assignee: assignees[4] },
     },
     {
       id: "task-17",
@@ -693,6 +821,19 @@ function createDemoData(): { tasks: GanttTask[]; groups: TaskGroup[] } {
       progress: 0,
       dependencies: ["task-15"],
       color: "#ffcc00",
+      metadata: { priority: "low", assignee: assignees[0] },
+    },
+
+    // Tasks without group (for ungrouped demo)
+    {
+      id: "task-18",
+      name: "Team Retrospective",
+      start: formatDate(addDays(today, 28)),
+      end: formatDate(addDays(today, 29)),
+      status: "pending",
+      progress: 0,
+      color: "#64748b",
+      metadata: { priority: "low" }, // No assignee - will be ungrouped
     },
   ];
 
@@ -733,6 +874,9 @@ function createGanttInstance(): void {
   // Build day filter
   const dayFilter = createDayFilter();
 
+  // Build dynamic grouping config
+  const groupingConfig = createGroupingConfig();
+
   // Build onRenderTask hook
   const onRenderTask = state.customTaskRender
     ? createCustomTaskRenderer()
@@ -741,6 +885,7 @@ function createGanttInstance(): void {
   gantt = new Gantt("#app", {
     tasks: demoData.tasks,
     groups: demoData.groups,
+    grouping: groupingConfig,
     viewPreset: state.viewPreset as any,
     draggable: {
       enabled: state.draggable,
@@ -953,6 +1098,31 @@ function getCheckboxId(option: string): string {
   return map[option] || option;
 }
 
+// Dynamic Grouping control
+(window as any).updateGrouping = () => {
+  const fieldSelect = document.getElementById(
+    "select-grouping",
+  ) as HTMLSelectElement;
+  const showUngroupedCheck = document.getElementById(
+    "check-show-ungrouped",
+  ) as HTMLInputElement;
+  const positionSelect = document.getElementById(
+    "select-ungrouped-pos",
+  ) as HTMLSelectElement;
+
+  state.groupingField = fieldSelect?.value ?? "none";
+  state.showUngrouped = showUngroupedCheck?.checked ?? true;
+  state.ungroupedPosition = (positionSelect?.value as "start" | "end") ?? "end";
+
+  // Recreate the Gantt instance with new grouping config
+  createGanttInstance();
+
+  log(
+    `[Grouping] Field: ${state.groupingField}, Show Ungrouped: ${state.showUngrouped}, Position: ${state.ungroupedPosition}`,
+  );
+  updateDisplays();
+};
+
 // Group actions
 (window as any).groupAction = (action: "expand" | "collapse") => {
   const groups = gantt.getGroups();
@@ -1129,6 +1299,12 @@ function updateDisplays(): void {
         hideWeekends: state.hideWeekends,
         highlightHolidays: state.highlightHolidays,
         customDayStyle: state.customDayStyle,
+      },
+      dynamicGrouping: {
+        enabled: state.groupingField !== "none",
+        field: state.groupingField,
+        showUngrouped: state.showUngrouped,
+        ungroupedPosition: state.ungroupedPosition,
       },
       taskCount: gantt?.getTasks().length ?? 0,
       groupCount: gantt?.getGroups().length ?? 0,
